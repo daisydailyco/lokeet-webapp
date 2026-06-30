@@ -6,11 +6,33 @@ import Link from 'next/link';
 import { api } from '@/lib/api';
 
 const USE_CASES = [
-  { id: 'saving', label: 'Saving spots I discover online', description: 'Save places from Instagram & TikTok with one click' },
-  { id: 'events', label: 'Planning events & outings', description: 'Organize and coordinate events for your crew' },
-  { id: 'sharing', label: 'Sharing lists with my community', description: 'Share curated spot lists with friends and followers' },
-  { id: 'local', label: 'Discovering local places', description: 'Find great spots in my city and beyond' },
-  { id: 'guests', label: 'Managing guests & RSVPs', description: 'Track invites and responses for gatherings' },
+  {
+    id: 'saving',
+    label: "I keep losing spots I save on Instagram and TikTok",
+    description: "They disappear into saved folders, and I never go back to them.",
+    badge: "Chrome Extension — save in one click",
+    iconBg: '#ccfbf1', iconColor: '#0d9488',
+    icon: <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/></svg>,
+    badgeBg: '#ccfbf1', badgeColor: '#0d9488',
+  },
+  {
+    id: 'local_guide',
+    label: "People ask me what I'm doing this weekend",
+    description: "I want one place to send them instead of retyping every time.",
+    badge: "Shareable lists — one link to your picks",
+    iconBg: '#fef3c7', iconColor: '#b45309',
+    icon: <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>,
+    badgeBg: '#fef3c7', badgeColor: '#b45309',
+  },
+  {
+    id: 'creator',
+    label: "I want my audience to find my recommendations",
+    description: "My followers always ask what I recommend.",
+    badge: "Public profile — your local guide, live",
+    iconBg: '#dbeafe', iconColor: '#1d4ed8',
+    icon: <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>,
+    badgeBg: '#dbeafe', badgeColor: '#1d4ed8',
+  },
 ];
 
 const TOTAL_STEPS = 3;
@@ -25,6 +47,7 @@ export default function OnboardingPage() {
   const [checkingUsername, setCheckingUsername] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     if (!api.isAuthenticated()) {
@@ -34,6 +57,13 @@ export default function OnboardingPage() {
     const user = api.getCurrentUser();
     if (user?.display_name) setDisplayName(user.display_name);
     if (user?.username) setUsername(user.username);
+    // Restore partial progress so "Finish Set Up" resumes where they left off
+    const savedStep = localStorage.getItem('lokeet_onboarding_step');
+    const savedUseCases = localStorage.getItem('lokeet_use_cases');
+    if (savedStep) setStep(Number(savedStep));
+    if (savedUseCases) {
+      try { setSelectedUseCases(JSON.parse(savedUseCases)); } catch { /* ignore */ }
+    }
   }, [router]);
 
   useEffect(() => {
@@ -85,6 +115,7 @@ export default function OnboardingPage() {
   function handleFinish() {
     localStorage.setItem('lokeet_onboarding_complete', 'true');
     localStorage.setItem('lokeet_use_cases', JSON.stringify(selectedUseCases));
+    localStorage.removeItem('lokeet_onboarding_step');
     router.push('/dashboard');
   }
 
@@ -106,7 +137,7 @@ export default function OnboardingPage() {
           </div>
           <div className="w-full bg-gray-100 rounded-full h-2">
             <div
-              className="bg-[#42a746] h-2 rounded-full transition-all duration-500"
+              className="bg-gray-900 h-2 rounded-full transition-all duration-500"
               style={{ width: progressWidth }}
             />
           </div>
@@ -114,8 +145,8 @@ export default function OnboardingPage() {
 
         {step === 1 && (
           <div>
-            <h2 className="text-2xl font-bold text-gray-900 mb-1">What will you use Lokeet for?</h2>
-            <p className="text-gray-500 text-sm mb-6">Select all that apply — we&apos;ll tailor your experience.</p>
+            <h2 className="text-2xl font-bold text-gray-900 mb-1">What brought you here?</h2>
+            <p className="text-gray-500 text-sm mb-6">Select all that apply, we&apos;ll help set up your account.</p>
             <div className="space-y-3 mb-8">
               {USE_CASES.map(uc => {
                 const selected = selectedUseCases.includes(uc.id);
@@ -123,17 +154,20 @@ export default function OnboardingPage() {
                   <button
                     key={uc.id}
                     onClick={() => toggleUseCase(uc.id)}
-                    className={`w-full text-left px-4 py-3 rounded-xl border-2 transition-colors duration-150 ${
-                      selected ? 'border-[#42a746] bg-[#42a746]/5' : 'border-gray-200 hover:border-gray-300'
+                    className={`w-full text-left px-4 py-4 rounded-xl border-2 transition-colors duration-150 ${
+                      selected ? 'border-gray-900 bg-gray-50' : 'border-gray-200 hover:border-gray-300'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-3">
-                      <div>
-                        <p className="font-semibold text-gray-900 text-sm">{uc.label}</p>
-                        <p className="text-xs text-gray-500 mt-0.5">{uc.description}</p>
+                    <div className="flex items-start gap-3">
+                      <div className="flex-1 min-w-0">
+                        <p className="font-semibold text-gray-900 text-sm leading-snug">{uc.label}</p>
+                        <p className="text-xs text-gray-500 mt-0.5 leading-relaxed">{uc.description}</p>
+                        <span className="inline-block mt-1.5 px-2 py-0.5 rounded-full text-[10px] font-semibold" style={{ backgroundColor: uc.badgeBg, color: uc.badgeColor }}>
+                          {uc.badge}
+                        </span>
                       </div>
-                      <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center flex-shrink-0 ${
-                        selected ? 'border-[#42a746] bg-[#42a746]' : 'border-gray-300'
+                      <div className={`w-5 h-5 rounded border-2 flex items-center justify-center flex-shrink-0 mt-0.5 ${
+                        selected ? 'border-gray-900 bg-gray-900' : 'border-gray-300'
                       }`}>
                         {selected && (
                           <svg width="10" height="8" viewBox="0 0 10 8" fill="none">
@@ -147,10 +181,20 @@ export default function OnboardingPage() {
               })}
             </div>
             <button
-              onClick={() => setStep(2)}
+              onClick={() => {
+                localStorage.setItem('lokeet_onboarding_step', '2');
+                localStorage.setItem('lokeet_use_cases', JSON.stringify(selectedUseCases));
+                setStep(2);
+              }}
               className="w-full bg-white text-gray-900 font-semibold py-3 rounded-lg shadow-lg hover:bg-gray-50 transition-colors duration-300 border-2 border-gray-900"
             >
-              {selectedUseCases.length === 0 ? 'Skip for now' : 'Next'}
+              {selectedUseCases.length === 0 ? 'Skip' : 'Next'}
+            </button>
+            <button
+              onClick={() => router.push('/dashboard')}
+              className="w-full mt-3 text-sm text-gray-400 hover:text-gray-600 transition-colors"
+            >
+              Skip for now, set up later
             </button>
           </div>
         )}
@@ -185,7 +229,7 @@ export default function OnboardingPage() {
                 {username.length >= 3 && (
                   <p className={`text-xs mt-1 ${
                     checkingUsername ? 'text-gray-400' :
-                    usernameAvailable === true ? 'text-[#42a746]' :
+                    usernameAvailable === true ? 'text-green-600' :
                     usernameAvailable === false ? 'text-red-500' : ''
                   }`}>
                     {checkingUsername
@@ -223,6 +267,12 @@ export default function OnboardingPage() {
                 {saving ? 'Saving...' : 'Next'}
               </button>
             </div>
+            <button
+              onClick={() => router.push('/dashboard')}
+              className="w-full mt-3 text-sm text-gray-400 hover:text-gray-600 transition-colors"
+            >
+              Skip for now, set up later
+            </button>
           </div>
         )}
 
@@ -262,14 +312,7 @@ export default function OnboardingPage() {
                   <div className="w-7 h-7 rounded-full bg-gray-900 text-white flex items-center justify-center text-xs font-bold flex-shrink-0 mt-0.5">3</div>
                   <div>
                     <p className="font-semibold text-gray-900 text-sm">View &amp; share your list</p>
-                    <p className="text-xs text-gray-500 mt-0.5">
-                      All your saves appear in your dashboard. Share your list with friends at{' '}
-                      {username ? (
-                        <span className="font-medium text-gray-700">lokeet.io/{username}</span>
-                      ) : (
-                        'your public profile link'
-                      )}.
-                    </p>
+                    <p className="text-xs text-gray-500 mt-0.5">All your saves appear in your dashboard. Share your public profile with friends.</p>
                   </div>
                 </div>
               </div>

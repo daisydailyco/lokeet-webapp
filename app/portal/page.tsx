@@ -2,12 +2,13 @@
 
 import { useEffect, useState, useRef } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
-import { api, User, PortalEvent } from '@/lib/api';
+import { api, User, PortalEvent, RsvpFormConfig } from '@/lib/api';
 import ProfilePanel from '@/components/ProfilePanel';
 import Link from 'next/link';
 import { Pencil, Calendar, Mail } from 'lucide-react';
 import { RadarAddressInput } from '@/components/ui/radar-address-input';
 import { DateRangePicker } from '@/components/ui/date-range-picker';
+import { MapView } from '@/components/ui/map-view';
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -17,6 +18,7 @@ interface EventFormData {
   city: string;
   state?: string;
   date: string;
+  end_date: string;
   recurring: 'none' | 'daily' | 'weekly' | 'monthly' | 'annually' | 'weekdays' | 'custom';
   recurInterval: number;
   recurFreq: 'day' | 'week' | 'month' | 'year';
@@ -27,12 +29,10 @@ interface EventFormData {
 // ─── Constants ───────────────────────────────────────────────────────────────
 
 const STORAGE_KEY = (uid: string) => `lokeet_portal_events_${uid}`;
-const CUSTOM_CATS_KEY = (uid: string) => `lokeet_custom_categories_${uid}`;
-const CUSTOM_TAGS_KEY = (uid: string) => `lokeet_custom_tags_${uid}`;
-const CUSTOM_CITIES_KEY = (uid: string) => `lokeet_custom_cities_${uid}`;
+const CUSTOM_CATS_KEY = (uid: string) => `lokeet_portal_categories_${uid}`;
+const CUSTOM_TAGS_KEY = (uid: string) => `lokeet_portal_tags_${uid}`;
+const CUSTOM_CITIES_KEY = (uid: string) => `lokeet_portal_cities_${uid}`;
 const DELETE_PREF_KEY = 'lokeet_skip_delete_confirm';
-
-const STATIC_CATEGORIES = ['Markets', 'Networking', 'Meet Ups', 'Workshops'];
 
 const CATEGORY_TAGS: Record<string, string[]> = {
   'Markets':    ['Artisan', 'Vintage', 'Food', 'Flea Market', 'Outdoor', 'Indoor', 'Free', 'Pop-Up'],
@@ -41,7 +41,6 @@ const CATEGORY_TAGS: Record<string, string[]> = {
   'Workshops':  ['Educational', 'Hands-On', 'Virtual', 'Beginner', 'Advanced', 'Creative'],
 };
 
-const STATIC_TAGS = ['Free', 'Ticketed', 'RSVP Required', 'Outdoor', 'Indoor'];
 
 const isMobile = () => typeof window !== 'undefined' && window.innerWidth < 640;
 
@@ -51,6 +50,18 @@ function formatDate(dateStr: string): string | null {
   if (!dateStr) return null;
   const d = new Date(dateStr + 'T12:00:00');
   return isNaN(d.getTime()) ? null : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+function formatDateRange(start: string, end?: string): string | null {
+  if (!start) return null;
+  if (!end || end === start) return formatDate(start);
+  const fmt = (s: string) => {
+    const d = new Date(s + 'T12:00:00');
+    return isNaN(d.getTime()) ? null : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  };
+  const s = fmt(start);
+  const e = fmt(end);
+  return s && e ? `${s} – ${e}` : formatDate(start);
 }
 
 function recurringLabel(r: string, dateStr: string): string {
@@ -86,6 +97,7 @@ export default function Portal() {
   const [editingEvent, setEditingEvent] = useState<PortalEvent | null>(null);
   const [invitingEvent, setInvitingEvent] = useState<PortalEvent | null>(null);
 
+  const [portalSection, setPortalSection] = useState<'events' | 'forms' | 'responses'>('events');
   const [portalView, setPortalView] = useState<'list' | 'calendar' | 'map'>('list');
   const [portalCalMonth, setPortalCalMonth] = useState(() => { const d = new Date(); d.setDate(1); d.setHours(0,0,0,0); return d; });
   // Filter state
@@ -114,6 +126,12 @@ export default function Portal() {
   const [showSortMenu, setShowSortMenu] = useState(false);
   const [showEditFilters, setShowEditFilters] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
+  const [shareDefaultView, setShareDefaultView] = useState<'list' | 'calendar' | 'map'>('list');
+  const [allFormsList, setAllFormsList] = useState<{ eventId: string; eventName: string; slug: string; formName: string }[]>([]);
+  const [selectedForm, setSelectedForm] = useState<{ eventId: string; eventName: string; slug: string; formName: string } | null>(null);
+  const [formConfig, setFormConfig] = useState<RsvpFormConfig | null>(null);
+  const [formResponses, setFormResponses] = useState<Record<string, string>[]>([]);
+  const [loadingResponses, setLoadingResponses] = useState(false);
   const [dateMenuTop, setDateMenuTop] = useState(0);
   const [sortMenuTop, setSortMenuTop] = useState(0);
   const [editFiltersTop, setEditFiltersTop] = useState(0);
@@ -226,16 +244,11 @@ export default function Portal() {
   const displayCities = managedCityOrder.length > 0 ? managedCityOrder.filter(c => allCities.includes(c)) : allCities;
 
   const dynamicCategories = events.map(e => e.category).filter(Boolean) as string[];
-  const allCategories = Array.from(new Set([...STATIC_CATEGORIES, ...dynamicCategories, ...customCategories])).sort();
+  const allCategories = Array.from(new Set([...dynamicCategories, ...customCategories])).sort();
   const displayCategories = managedCategoryOrder.length > 0 ? managedCategoryOrder.filter(c => allCategories.includes(c)) : allCategories;
 
   const dynamicTags = Array.from(new Set(events.flatMap(e => e.tags || [])));
-  const availableTags = (() => {
-    const base = categoryFilter !== 'all' && CATEGORY_TAGS[categoryFilter]
-      ? CATEGORY_TAGS[categoryFilter]
-      : Array.from(new Set([...STATIC_TAGS, ...dynamicTags]));
-    return Array.from(new Set([...base, ...customTags]));
-  })();
+  const availableTags = Array.from(new Set([...dynamicTags, ...customTags]));
   const displayTags = managedTagOrder.length > 0 ? managedTagOrder.filter(t => availableTags.includes(t)) : availableTags;
 
   // Filter + sort
@@ -266,6 +279,37 @@ export default function Portal() {
   });
 
   const topEvents = events.slice(0, 4);
+
+  // Load forms list from localStorage whenever events change
+  useEffect(() => {
+    const collected: { eventId: string; eventName: string; slug: string; formName: string }[] = [];
+    for (const evt of events) {
+      try {
+        const stored = localStorage.getItem(`lokeet_portal_forms_list_${evt.id}`);
+        if (stored) {
+          const list = JSON.parse(stored) as { slug: string; name: string }[];
+          for (const f of list) {
+            collected.push({ eventId: evt.id, eventName: evt.name || 'Untitled', slug: f.slug, formName: f.name });
+          }
+        }
+      } catch {}
+    }
+    setAllFormsList(collected);
+  }, [events]);
+
+  async function selectForm(f: { eventId: string; eventName: string; slug: string; formName: string }) {
+    setSelectedForm(f);
+    setLoadingResponses(true);
+    setFormResponses([]);
+    setFormConfig(null);
+    const [responses, config] = await Promise.all([
+      api.getPortalFormResponses(f.slug),
+      user?.username ? api.getPublicPortalForm(user.username, f.slug) : Promise.resolve(null),
+    ]);
+    setFormResponses(responses);
+    setFormConfig(config);
+    setLoadingResponses(false);
+  }
 
   if (loading) {
     return (
@@ -345,24 +389,24 @@ export default function Portal() {
         </div>
       </header>
 
-      {/* Main */}
-      <main className="container mx-auto px-4 py-8">
-
-        {/* Filters card */}
-        <div className="bg-white rounded-lg shadow p-6 mb-6">
-          {events.length === 0 && (
-            <style>{`
-              @keyframes border-pulse {
-                0%, 100% { border-color: #111827; }
-                50% { border-color: #42a746; }
-              }
-              .new-event-pulse { animation: border-pulse 1.8s ease-in-out infinite; }
-            `}</style>
-          )}
-
-          {/* Row 1: filters + button */}
-          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
-            <div className="flex gap-2 sm:contents">
+      {/* Filter strip */}
+      <div className="bg-white border-b border-black/5">
+        <style>{`
+          .portal-filter-scroll::-webkit-scrollbar { display: none; }
+          .portal-filter-scroll { -ms-overflow-style: none; scrollbar-width: none; }
+        `}</style>
+        {events.length === 0 && (
+          <style>{`
+            @keyframes border-pulse {
+              0%, 100% { border-color: #111827; }
+              50% { border-color: #42a746; }
+            }
+            .new-event-pulse { animation: border-pulse 1.8s ease-in-out infinite; }
+          `}</style>
+        )}
+        <div className="container mx-auto px-4 py-2">
+          <div className="flex flex-wrap gap-2 items-center">
+            <span className="text-xs text-gray-400 flex-shrink-0">Showing:</span>
             <DeletableSelect
               value={cityFilter}
               onChange={setCityFilter}
@@ -371,7 +415,6 @@ export default function Portal() {
               onDelete={(c) => { persistCustomCities(customCities.filter(x => x !== c)); if (cityFilter === c) setCityFilter('all'); }}
               addNewLabel="+ Add new city…"
               onAddNew={() => { setShowCityInput(true); setShowCategoryInput(false); setShowTagInput(false); }}
-              className="flex-1 sm:flex-none"
             />
             <DeletableSelect
               value={categoryFilter}
@@ -381,7 +424,6 @@ export default function Portal() {
               onDelete={(c) => { persistCustomCategories(customCategories.filter(x => x !== c)); if (categoryFilter === c) { setCategoryFilter('all'); setTagFilter('all'); } }}
               addNewLabel="+ Add new category…"
               onAddNew={() => { setShowCategoryInput(true); setShowCityInput(false); setShowTagInput(false); }}
-              className="flex-1 sm:flex-none"
             />
             <DeletableSelect
               value={tagFilter}
@@ -391,153 +433,150 @@ export default function Portal() {
               onDelete={(t) => { persistCustomTags(customTags.filter(x => x !== t)); if (tagFilter === t) setTagFilter('all'); }}
               addNewLabel="+ Add new tag…"
               onAddNew={() => { setShowTagInput(true); setShowCityInput(false); setShowCategoryInput(false); }}
-              className="flex-1 sm:flex-none"
             />
-            </div>
-            <div className="flex gap-3 items-center sm:contents">
-            {/* Date filter */}
-            <div ref={dateMenuRef} className="relative">
-              <button
-                type="button"
-                onClick={() => { if (dateMenuRef.current) setDateMenuTop(dateMenuRef.current.getBoundingClientRect().bottom + 4); setShowDateMenu(p => !p); setShowSortMenu(false); setShowEditFilters(false); }}
-                className={`p-2 border rounded-lg hover:bg-gray-50 transition-colors ${(customDateFrom || customDateTo) ? 'border-gray-900 bg-gray-100' : ''}`}
-                title="Filter by date"
-              >
-                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
-                  <line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/>
-                  <line x1="3" y1="10" x2="21" y2="10"/>
-                </svg>
-              </button>
-              {showDateMenu && (
-                <div
-                  className="fixed left-1/2 -translate-x-1/2 w-[90vw] sm:absolute sm:left-auto sm:translate-x-0 sm:right-0 sm:top-11 sm:w-auto sm:min-w-[300px] bg-white border border-gray-200 rounded-xl shadow-xl z-30 p-4"
-                  style={isMobile() ? { top: dateMenuTop } : undefined}
+            <div className="flex gap-2 items-center ml-auto flex-shrink-0">
+              {/* Date filter */}
+              <div ref={dateMenuRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => { if (dateMenuRef.current) setDateMenuTop(dateMenuRef.current.getBoundingClientRect().bottom + 4); setShowDateMenu(p => !p); setShowSortMenu(false); setShowEditFilters(false); }}
+                  className={`p-2 border rounded-lg hover:bg-gray-50 transition-colors ${(customDateFrom || customDateTo) ? 'border-gray-900 bg-gray-100' : ''}`}
+                  title="Filter by date"
                 >
-                  <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">Date range</p>
-                  <div className="mb-4">
-                    <DateRangePicker
-                      startDate={customDateFrom}
-                      endDate={customDateTo}
-                      onChange={(start, end) => { setCustomDateFrom(start); setCustomDateTo(end); setActiveQuickDate(''); }}
-                    />
+                  <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
+                    <line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/>
+                    <line x1="3" y1="10" x2="21" y2="10"/>
+                  </svg>
+                </button>
+                {showDateMenu && (
+                  <div
+                    className="fixed left-1/2 -translate-x-1/2 w-[90vw] sm:absolute sm:left-auto sm:translate-x-0 sm:right-0 sm:top-11 sm:w-auto sm:min-w-[300px] bg-white border border-gray-200 rounded-xl shadow-xl z-30 p-4"
+                    style={isMobile() ? { top: dateMenuTop } : undefined}
+                  >
+                    <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">Date range</p>
+                    <div className="mb-4">
+                      <DateRangePicker
+                        startDate={customDateFrom}
+                        endDate={customDateTo}
+                        onChange={(start, end) => { setCustomDateFrom(start); setCustomDateTo(end); setActiveQuickDate(''); }}
+                      />
+                    </div>
+                    <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">Quick select</p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {[
+                        { value: 'today', label: 'Today' },
+                        { value: 'weekend', label: 'This Weekend' },
+                        { value: 'month', label: 'This Month' },
+                        { value: 'upcoming', label: 'Upcoming' },
+                        { value: 'past', label: 'Previous' },
+                      ].map(opt => (
+                        <button key={opt.value} type="button"
+                          onClick={() => applyQuickDate(opt.value)}
+                          className={`px-3 py-1 rounded-full text-xs border transition-colors ${activeQuickDate === opt.value ? 'border-gray-900 bg-gray-100 font-semibold' : 'border-gray-200 hover:bg-gray-50'}`}>
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
-                  <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">Quick select</p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {[
-                      { value: 'today', label: 'Today' },
-                      { value: 'weekend', label: 'This Weekend' },
-                      { value: 'month', label: 'This Month' },
-                      { value: 'upcoming', label: 'Upcoming' },
-                      { value: 'past', label: 'Previous' },
-                    ].map(opt => (
-                      <button key={opt.value} type="button"
-                        onClick={() => applyQuickDate(opt.value)}
-                        className={`px-3 py-1 rounded-full text-xs border transition-colors ${activeQuickDate === opt.value ? 'border-gray-900 bg-gray-100 font-semibold' : 'border-gray-200 hover:bg-gray-50'}`}>
-                        {opt.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
+                )}
+              </div>
 
-            {/* Edit Filters */}
-            <div ref={editFiltersWrapRef} className="relative">
+              {/* Edit Filters */}
+              <div ref={editFiltersWrapRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => { if (editFiltersWrapRef.current) setEditFiltersTop(editFiltersWrapRef.current.getBoundingClientRect().bottom + 4); setShowEditFilters(p => !p); setShowDateMenu(false); setShowSortMenu(false); }}
+                  className={`p-2 border rounded-lg hover:bg-gray-50 transition-colors ${showEditFilters ? 'border-gray-900 bg-gray-100' : ''}`}
+                  title="Edit Filters"
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <line x1="4" y1="6" x2="20" y2="6"/><circle cx="8" cy="6" r="2" fill="currentColor" stroke="none"/>
+                    <line x1="4" y1="12" x2="20" y2="12"/><circle cx="16" cy="12" r="2" fill="currentColor" stroke="none"/>
+                    <line x1="4" y1="18" x2="20" y2="18"/><circle cx="10" cy="18" r="2" fill="currentColor" stroke="none"/>
+                  </svg>
+                </button>
+                {showEditFilters && (
+                  <EditFiltersPopup
+                    cities={displayCities} categories={displayCategories} tags={displayTags}
+                    customCities={customCities} customCategories={customCategories} customTags={customTags}
+                    onDeleteCity={(v) => { persistCustomCities(customCities.filter(x => x !== v)); if (cityFilter === v) setCityFilter('all'); }}
+                    onDeleteCategory={(v) => { persistCustomCategories(customCategories.filter(x => x !== v)); if (categoryFilter === v) { setCategoryFilter('all'); setTagFilter('all'); } }}
+                    onDeleteTag={(v) => { persistCustomTags(customTags.filter(x => x !== v)); if (tagFilter === v) setTagFilter('all'); }}
+                    onAddCity={(v) => persistCustomCities([...customCities, v])}
+                    onAddCategory={(v) => persistCustomCategories([...customCategories, v])}
+                    onAddTag={(v) => persistCustomTags([...customTags, v])}
+                    onSave={(cities, categories, tags) => { setManagedCityOrder(cities); setManagedCategoryOrder(categories); setManagedTagOrder(tags); }}
+                    onClose={() => setShowEditFilters(false)}
+                    mobileTop={editFiltersTop}
+                  />
+                )}
+              </div>
+
+              {/* Sort */}
+              <div ref={sortMenuRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => { if (sortMenuRef.current) setSortMenuTop(sortMenuRef.current.getBoundingClientRect().bottom + 4); setShowSortMenu(p => !p); setShowDateMenu(false); setShowEditFilters(false); }}
+                  className="p-2 border rounded-lg hover:bg-gray-50 transition-colors"
+                  title="Sort"
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <line x1="4" y1="6" x2="20" y2="6"/>
+                    <line x1="8" y1="12" x2="20" y2="12"/>
+                    <line x1="12" y1="18" x2="20" y2="18"/>
+                  </svg>
+                </button>
+                {showSortMenu && (
+                  <div
+                    className="fixed left-1/2 -translate-x-1/2 w-[90vw] sm:absolute sm:left-auto sm:translate-x-0 sm:right-0 sm:top-11 sm:w-auto sm:min-w-[280px] bg-white border border-gray-200 rounded-xl shadow-xl z-30 p-4"
+                    style={isMobile() ? { top: sortMenuTop } : undefined}
+                  >
+                    <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">Sort by</p>
+                    <div className="flex gap-2 mb-4">
+                      {(['date', 'category', 'name'] as const).map(opt => (
+                        <button key={opt} type="button" onClick={() => setSortBy(opt)}
+                          className={`flex-1 px-3 py-1.5 rounded-lg text-sm border transition-colors ${sortBy === opt ? 'border-gray-900 bg-gray-100 font-semibold' : 'border-gray-200 hover:bg-gray-50'}`}>
+                          {opt.charAt(0).toUpperCase() + opt.slice(1)}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">Order</p>
+                    <div className="flex gap-2">
+                      {(['asc', 'desc'] as const).map(opt => (
+                        <button key={opt} type="button" onClick={() => setSortDirection(opt)}
+                          className={`flex-1 px-3 py-1.5 rounded-lg text-sm border transition-colors ${sortDirection === opt ? 'border-gray-900 bg-gray-100 font-semibold' : 'border-gray-200 hover:bg-gray-50'}`}>
+                          {opt === 'asc' ? '↑ Ascending' : '↓ Descending'}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Share */}
               <button
                 type="button"
-                onClick={() => { if (editFiltersWrapRef.current) setEditFiltersTop(editFiltersWrapRef.current.getBoundingClientRect().bottom + 4); setShowEditFilters(p => !p); setShowDateMenu(false); setShowSortMenu(false); }}
-                className={`p-2 border rounded-lg hover:bg-gray-50 transition-colors ${showEditFilters ? 'border-gray-900 bg-gray-100' : ''}`}
-                title="Edit Filters"
-              >
-                <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <line x1="4" y1="6" x2="20" y2="6"/><circle cx="8" cy="6" r="2" fill="currentColor" stroke="none"/>
-                  <line x1="4" y1="12" x2="20" y2="12"/><circle cx="16" cy="12" r="2" fill="currentColor" stroke="none"/>
-                  <line x1="4" y1="18" x2="20" y2="18"/><circle cx="10" cy="18" r="2" fill="currentColor" stroke="none"/>
-                </svg>
-              </button>
-              {showEditFilters && (
-                <EditFiltersPopup
-                  cities={displayCities} categories={displayCategories} tags={displayTags}
-                  customCities={customCities} customCategories={customCategories} customTags={customTags}
-                  onDeleteCity={(v) => { persistCustomCities(customCities.filter(x => x !== v)); if (cityFilter === v) setCityFilter('all'); }}
-                  onDeleteCategory={(v) => { persistCustomCategories(customCategories.filter(x => x !== v)); if (categoryFilter === v) { setCategoryFilter('all'); setTagFilter('all'); } }}
-                  onDeleteTag={(v) => { persistCustomTags(customTags.filter(x => x !== v)); if (tagFilter === v) setTagFilter('all'); }}
-                  onAddCity={(v) => persistCustomCities([...customCities, v])}
-                  onAddCategory={(v) => persistCustomCategories([...customCategories, v])}
-                  onAddTag={(v) => persistCustomTags([...customTags, v])}
-                  onSave={(cities, categories, tags) => { setManagedCityOrder(cities); setManagedCategoryOrder(categories); setManagedTagOrder(tags); }}
-                  onClose={() => setShowEditFilters(false)}
-                  mobileTop={editFiltersTop}
-                />
-              )}
-            </div>
-
-            {/* Sort */}
-            <div ref={sortMenuRef} className="relative">
-              <button
-                type="button"
-                onClick={() => { if (sortMenuRef.current) setSortMenuTop(sortMenuRef.current.getBoundingClientRect().bottom + 4); setShowSortMenu(p => !p); setShowDateMenu(false); setShowEditFilters(false); }}
+                onClick={() => setShowShareModal(true)}
                 className="p-2 border rounded-lg hover:bg-gray-50 transition-colors"
-                title="Sort"
+                title="Share & Embed"
               >
                 <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <line x1="4" y1="6" x2="20" y2="6"/>
-                  <line x1="8" y1="12" x2="20" y2="12"/>
-                  <line x1="12" y1="18" x2="20" y2="18"/>
+                  <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
+                  <polyline points="15 3 21 3 21 9"/>
+                  <line x1="10" y1="14" x2="21" y2="3"/>
                 </svg>
               </button>
-              {showSortMenu && (
-                <div
-                  className="fixed left-1/2 -translate-x-1/2 w-[90vw] sm:absolute sm:left-auto sm:translate-x-0 sm:right-0 sm:top-11 sm:w-auto sm:min-w-[280px] bg-white border border-gray-200 rounded-xl shadow-xl z-30 p-4"
-                  style={isMobile() ? { top: sortMenuTop } : undefined}
-                >
-                  <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">Sort by</p>
-                  <div className="flex gap-2 mb-4">
-                    {(['date', 'category', 'name'] as const).map(opt => (
-                      <button key={opt} type="button" onClick={() => setSortBy(opt)}
-                        className={`flex-1 px-3 py-1.5 rounded-lg text-sm border transition-colors ${sortBy === opt ? 'border-gray-900 bg-gray-100 font-semibold' : 'border-gray-200 hover:bg-gray-50'}`}>
-                        {opt.charAt(0).toUpperCase() + opt.slice(1)}
-                      </button>
-                    ))}
-                  </div>
-                  <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">Order</p>
-                  <div className="flex gap-2">
-                    {(['asc', 'desc'] as const).map(opt => (
-                      <button key={opt} type="button" onClick={() => setSortDirection(opt)}
-                        className={`flex-1 px-3 py-1.5 rounded-lg text-sm border transition-colors ${sortDirection === opt ? 'border-gray-900 bg-gray-100 font-semibold' : 'border-gray-200 hover:bg-gray-50'}`}>
-                        {opt === 'asc' ? '↑ Ascending' : '↓ Descending'}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
 
-            {/* Share */}
-            <button
-              type="button"
-              onClick={() => setShowShareModal(true)}
-              className="p-2 border rounded-lg hover:bg-gray-50 transition-colors"
-              title="Share & Embed"
-            >
-              <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
-                <polyline points="15 3 21 3 21 9"/>
-                <line x1="10" y1="14" x2="21" y2="3"/>
-              </svg>
-            </button>
-
-            {/* New Event button — pill, inline with filters */}
-            <button
-              onClick={() => setShowNewEventModal(true)}
-              className={`ml-auto flex-shrink-0 bg-white text-gray-900 font-semibold px-5 py-2 rounded-full hover:bg-gray-50 transition-colors duration-300 border-2 border-gray-900 text-sm${events.length === 0 ? ' new-event-pulse' : ''}`}
-            >
-              + New Event
-            </button>
+              {/* New Event button */}
+              <button
+                onClick={() => setShowNewEventModal(true)}
+                className={`flex-shrink-0 bg-white text-gray-900 font-semibold px-5 py-2 rounded-full hover:bg-gray-50 transition-colors duration-300 border-2 border-gray-900 text-sm${events.length === 0 ? ' new-event-pulse' : ''}`}
+              >
+                + New Event
+              </button>
             </div>
           </div>
-
           {/* Row 2: add-new inputs */}
           {showCityInput && (
             <div className="flex gap-2 mt-3">
@@ -573,29 +612,119 @@ export default function Portal() {
             </div>
           )}
         </div>
+      </div>
 
-        {/* Top Events */}
-        <div className="mb-6">
-          <h2 className="text-xl font-bold mb-3">Top Events</h2>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-            {topEvents.length > 0 ? topEvents.map(evt => (
-              <div key={evt.id} className="bg-white rounded-lg shadow p-4">
-                <h3 className="font-semibold mb-1 truncate">{evt.name || 'Untitled'}</h3>
-                {evt.date && <p className="text-sm text-[#42a746] font-medium mb-1">{formatDate(evt.date)}</p>}
-                <p className="text-sm text-gray-500 truncate">{evt.city || evt.address || '—'}</p>
-              </div>
-            )) : (
-              Array.from({ length: 4 }).map((_, i) => (
-                <div key={i} className="bg-white rounded-lg shadow p-4">
-                  <div className="h-4 w-3/4 bg-gray-100 rounded mb-2" />
-                  <div className="h-3 w-1/2 bg-gray-100 rounded" />
-                </div>
-              ))
-            )}
+      {/* Sub-navigation */}
+      <div className="bg-white border-b border-black/5">
+        <div className="container mx-auto px-4 py-2">
+          <div className="flex gap-1">
+            {(['events', 'forms', 'responses'] as const).map(s => (
+              <button key={s} onClick={() => setPortalSection(s)}
+                className={`px-3 py-1.5 text-sm font-medium rounded-full transition-colors capitalize ${portalSection === s ? 'bg-gray-900 text-white' : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100'}`}>
+                {s.charAt(0).toUpperCase() + s.slice(1)}
+              </button>
+            ))}
           </div>
         </div>
+      </div>
 
-        {/* My Portal heading + count */}
+      {/* Main */}
+      <main className="container mx-auto px-4 py-8">
+        <div className="flex gap-6 items-start">
+
+          {/* Forms column — 1/3 */}
+          <div className="w-1/3 min-w-0 flex-shrink-0">
+
+        {portalSection === 'forms' ? (
+          /* ── All Forms view ── */
+          <div className="space-y-4">
+            <div className="flex items-baseline gap-3 mb-1">
+              <h2 className="text-xl font-bold">All Forms</h2>
+              <span className="text-sm text-gray-500">{allFormsList.length} form{allFormsList.length !== 1 ? 's' : ''}</span>
+            </div>
+
+            {/* Your Forms */}
+            <div className="space-y-2">
+              <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Your Forms</p>
+              {allFormsList.length === 0 ? (
+                <div className="bg-white border-2 border-dashed border-gray-200 rounded-xl p-6 text-center">
+                  <p className="text-sm text-gray-400">No forms yet</p>
+                  <p className="text-xs text-gray-300 mt-1">Click the mail icon on an event to create your first form.</p>
+                </div>
+              ) : (
+                allFormsList.map(f => {
+                  const evt = events.find(e => e.id === f.eventId);
+                  return (
+                    <button key={f.slug} type="button"
+                      onClick={() => { if (evt) setInvitingEvent(evt); }}
+                      className="w-full text-left bg-white border-2 border-gray-100 rounded-xl p-4 hover:border-gray-300 transition-colors">
+                      <p className="font-semibold text-gray-900 text-sm">{f.formName || 'Untitled Form'}</p>
+                      <p className="text-xs text-gray-400 mt-0.5">{f.eventName}</p>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+
+            {/* Templates */}
+            <div className="space-y-2">
+              <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Templates</p>
+              <div className="bg-white border-2 border-gray-100 rounded-xl overflow-hidden">
+                <div className="flex items-stretch">
+                  <div className="flex-1 p-4 flex items-start gap-3">
+                    <div className="w-8 h-8 rounded-lg bg-gray-900 flex items-center justify-center flex-shrink-0 mt-0.5">
+                      <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <rect x="3" y="3" width="18" height="18" rx="3"/><line x1="8" y1="8" x2="16" y2="8"/><line x1="8" y1="12" x2="16" y2="12"/><line x1="8" y1="16" x2="12" y2="16"/>
+                      </svg>
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="font-semibold text-gray-900 text-sm mb-0.5">Public Intake Form</p>
+                      <p className="text-xs text-gray-400 leading-snug">Pre-filled with event info and standard name + email fields.</p>
+                    </div>
+                  </div>
+                  <div className="border-l border-gray-100 flex-shrink-0 flex items-center">
+                    <button type="button"
+                      onClick={() => { const evt = events[0]; if (evt) setInvitingEvent(evt); }}
+                      disabled={events.length === 0}
+                      title="Create new form from template"
+                      className="h-full px-3 flex items-center justify-center text-gray-300 hover:text-gray-700 hover:bg-gray-50 transition-colors disabled:opacity-30 disabled:cursor-not-allowed">
+                      <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Custom Form */}
+              <div className="bg-white border-2 border-gray-100 rounded-xl overflow-hidden">
+                <div className="flex items-stretch">
+                  <div className="flex-1 p-4 flex items-start gap-3">
+                    <div className="w-8 h-8 rounded-lg bg-gray-200 flex items-center justify-center flex-shrink-0 mt-0.5">
+                      <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-gray-600">
+                        <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+                      </svg>
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="font-semibold text-gray-900 text-sm mb-0.5">Custom Form</p>
+                      <p className="text-xs text-gray-400 leading-snug">Blank form — add only what you need.</p>
+                    </div>
+                  </div>
+                  <div className="border-l border-gray-100 flex-shrink-0 flex items-center">
+                    <button type="button"
+                      onClick={() => { const evt = events[0]; if (evt) setInvitingEvent(evt); }}
+                      disabled={events.length === 0}
+                      title="Create custom form"
+                      className="h-full px-3 flex items-center justify-center text-gray-300 hover:text-gray-700 hover:bg-gray-50 transition-colors disabled:opacity-30 disabled:cursor-not-allowed">
+                      <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        ) : (
+          /* ── All Events view (Responses tab) ── */
+          <div>
+        {/* All Events heading + count */}
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-baseline gap-3">
             <h2 className="text-xl font-bold">All Events</h2>
@@ -659,11 +788,16 @@ export default function Portal() {
         })()}
 
         {portalView === 'map' && (
-          <div className="bg-white rounded-lg shadow p-12 text-center mb-4">
-            <svg className="mx-auto mb-3 text-gray-300" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-              <polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/>
-            </svg>
-            <p className="text-gray-400 text-sm">Map view coming soon</p>
+          <div className="mb-4">
+            <MapView
+              pins={sortedEvents.map(evt => ({
+                address: evt.address,
+                city: evt.city,
+                state: evt.state,
+                title: evt.name || 'Event',
+                subtitle: [evt.address, evt.city].filter(Boolean).join(', '),
+              }))}
+            />
           </div>
         )}
 
@@ -686,7 +820,7 @@ export default function Portal() {
                     {evt.date && (
                       <div className="flex items-center gap-1 text-sm text-[#42a746] font-medium mb-2">
                         <Calendar className="w-4 h-4" />
-                        <span>{formatDate(evt.date)}</span>
+                        <span>{formatDateRange(evt.date, evt.end_date)}</span>
                         {evt.recurring && evt.recurring !== 'none' && (
                           <span className="text-gray-400 font-normal ml-1">· {recurringLabel(evt.recurring, evt.date)}</span>
                         )}
@@ -726,6 +860,117 @@ export default function Portal() {
             ))
           )}
         </div>)}
+          </div> /* end All Events */
+        )} {/* end portalSection conditional */}
+
+          </div> {/* end Forms column */}
+
+          {/* Responses column — 2/3 */}
+          <div className="flex-1 min-w-0">
+            <div className="bg-white rounded-lg shadow p-6">
+              <div className="flex items-center justify-between mb-5">
+                <h2 className="text-xl font-bold">Responses</h2>
+                {selectedForm && (
+                  <span className="text-sm text-gray-500">{selectedForm.formName} · {selectedForm.eventName}</span>
+                )}
+              </div>
+
+              {allFormsList.length === 0 ? (
+                <div className="text-center py-12">
+                  <div className="w-12 h-12 rounded-full bg-gray-100 flex items-center justify-center mx-auto mb-3">
+                    <Mail className="w-5 h-5 text-gray-400" />
+                  </div>
+                  <p className="text-gray-500 text-sm">No forms yet.</p>
+                  <p className="text-gray-400 text-xs mt-1">Click the mail icon on an event to create a form and collect responses.</p>
+                </div>
+              ) : !selectedForm ? (
+                <div className="text-center py-12">
+                  <p className="text-gray-400 text-sm">Select a form to view responses</p>
+                  <div className="mt-4 flex flex-wrap gap-2 justify-center">
+                    {allFormsList.map(f => (
+                      <button key={f.slug} onClick={() => selectForm(f)}
+                        className="px-3 py-1.5 text-sm border-2 border-gray-200 rounded-full hover:border-gray-900 transition-colors">
+                        {f.formName}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : loadingResponses ? (
+                <div className="flex justify-center py-12">
+                  <div className="w-5 h-5 border-2 border-gray-300 border-t-gray-900 rounded-full animate-spin" />
+                </div>
+              ) : formResponses.length === 0 ? (
+                <div className="text-center py-12">
+                  <p className="text-gray-500 text-sm font-medium">No responses yet</p>
+                  <p className="text-gray-400 text-xs mt-1">Share the form link to start collecting responses.</p>
+                  {user?.username && (
+                    <div className="mt-4 flex items-center gap-2 max-w-sm mx-auto">
+                      <input readOnly
+                        value={`${typeof window !== 'undefined' ? window.location.origin : 'https://lokeet.io'}/${user.username}/form/${selectedForm.slug}`}
+                        className="flex-1 px-3 py-2 border rounded-lg text-xs bg-gray-50 text-gray-600 truncate"
+                      />
+                      <button onClick={(e) => {
+                        const url = `${window.location.origin}/${user?.username}/form/${selectedForm.slug}`;
+                        navigator.clipboard.writeText(url);
+                        const btn = e.currentTarget; const orig = btn.textContent;
+                        btn.textContent = 'Copied!'; setTimeout(() => { btn.textContent = orig; }, 1500);
+                      }} className="flex-shrink-0 px-3 py-2 border-2 border-gray-900 rounded-lg text-xs font-semibold hover:bg-gray-50">Copy</button>
+                    </div>
+                  )}
+                  <div className="mt-4 flex flex-wrap gap-2 justify-center">
+                    {allFormsList.filter(f => f.slug !== selectedForm.slug).map(f => (
+                      <button key={f.slug} onClick={() => selectForm(f)}
+                        className="px-3 py-1.5 text-xs border border-gray-200 rounded-full hover:border-gray-900 transition-colors text-gray-600">
+                        {f.formName}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="border-b border-gray-100">
+                        {formConfig
+                          ? formConfig.fields.filter(f => f.id !== 'hosted_by').map(f => (
+                              <th key={f.id} className="text-left py-2 pr-4 text-xs font-semibold text-gray-500 uppercase tracking-wide whitespace-nowrap">{f.label}</th>
+                            ))
+                          : Object.keys(formResponses[0] || {}).map(k => (
+                              <th key={k} className="text-left py-2 pr-4 text-xs font-semibold text-gray-500 uppercase tracking-wide whitespace-nowrap">{k}</th>
+                            ))
+                        }
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {formResponses.map((row, i) => (
+                        <tr key={i} className="border-b border-gray-50 hover:bg-gray-50 transition-colors">
+                          {formConfig
+                            ? formConfig.fields.filter(f => f.id !== 'hosted_by').map(f => (
+                                <td key={f.id} className="py-2 pr-4 text-gray-700">{row[f.id] || '—'}</td>
+                              ))
+                            : Object.keys(formResponses[0] || {}).map(k => (
+                                <td key={k} className="py-2 pr-4 text-gray-700">{row[k] || '—'}</td>
+                              ))
+                          }
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  <p className="text-xs text-gray-400 mt-3">{formResponses.length} response{formResponses.length !== 1 ? 's' : ''}</p>
+                  <div className="mt-4 flex flex-wrap gap-2">
+                    {allFormsList.filter(f => f.slug !== selectedForm.slug).map(f => (
+                      <button key={f.slug} onClick={() => selectForm(f)}
+                        className="px-3 py-1.5 text-xs border border-gray-200 rounded-full hover:border-gray-900 transition-colors text-gray-600">
+                        {f.formName}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+        </div> {/* end flex columns */}
       </main>
 
       {/* Footer */}
@@ -749,6 +994,7 @@ export default function Portal() {
         if (customDateTo) fp.set('dateTo', customDateTo);
         if (sortBy !== 'date') fp.set('sort', sortBy);
         if (sortDirection !== 'asc') fp.set('dir', sortDirection);
+        if (shareDefaultView !== 'list') fp.set('view', shareDefaultView);
         const filteredUrl = `${base}${fp.toString() ? '?' + fp.toString() : ''}`;
 
         const selectionPills = [
@@ -797,6 +1043,23 @@ export default function Portal() {
                       <input readOnly value={filteredUrl} className="flex-1 px-3 py-2 border rounded-lg text-sm bg-gray-50 text-gray-700 truncate" />
                       <button type="button" onClick={(e) => copyText(filteredUrl, e.currentTarget)}
                         className="px-4 py-2 border-2 border-gray-900 rounded-lg text-sm font-semibold hover:bg-gray-50 flex-shrink-0">Copy</button>
+                    </div>
+                  </div>
+
+                  {/* Set Default View */}
+                  <div className="border-t border-gray-100 pt-5 mb-6">
+                    <p className="text-sm font-semibold mb-1">Set Default View</p>
+                    <p className="text-xs text-gray-500 mb-3">Choose what view visitors see when they open your link.</p>
+                    <div className="flex gap-2">
+                      {(['list', 'calendar', 'map'] as const).map(v => (
+                        <button key={v} type="button" onClick={() => setShareDefaultView(v)}
+                          className={`flex-1 flex flex-col items-center gap-1.5 py-3 rounded-xl border-2 transition-colors ${shareDefaultView === v ? 'border-gray-900 bg-gray-50' : 'border-gray-200 hover:border-gray-300'}`}>
+                          {v === 'list' && <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>}
+                          {v === 'calendar' && <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>}
+                          {v === 'map' && <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg>}
+                          <span className="text-xs font-medium capitalize">{v}</span>
+                        </button>
+                      ))}
                     </div>
                   </div>
 
@@ -869,7 +1132,7 @@ export default function Portal() {
 
       {/* Invite Panel */}
       {invitingEvent && (
-        <InvitePanel event={invitingEvent} onClose={() => setInvitingEvent(null)} displayName={user?.display_name || user?.username || ''} />
+        <InvitePanel event={invitingEvent} onClose={() => setInvitingEvent(null)} displayName={user?.display_name || user?.username || ''} username={user?.username || ''} />
       )}
 
       {/* Profile panel */}
@@ -932,16 +1195,42 @@ function DeletableSelect({ value, onChange, options, onDelete, defaultLabel, def
   const [open, setOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<{ value: string; warning?: string } | null>(null);
   const ref = useRef<HTMLDivElement>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+  const [dropdownStyle, setDropdownStyle] = useState<React.CSSProperties>({});
 
   useEffect(() => {
     function handle(e: MouseEvent) {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+      if (
+        ref.current && !ref.current.contains(e.target as Node) &&
+        (!dropdownRef.current || !dropdownRef.current.contains(e.target as Node))
+      ) setOpen(false);
     }
     document.addEventListener('mousedown', handle);
     return () => document.removeEventListener('mousedown', handle);
   }, []);
 
+  useEffect(() => {
+    if (!open) return;
+    const close = () => setOpen(false);
+    window.addEventListener('scroll', close, true);
+    return () => window.removeEventListener('scroll', close, true);
+  }, [open]);
+
   const selectedLabel = options.find(o => o.value === value)?.label ?? (value === defaultValue ? defaultLabel : value);
+
+  function handleToggle() {
+    if (!open && ref.current) {
+      const rect = ref.current.getBoundingClientRect();
+      setDropdownStyle({
+        position: 'fixed',
+        top: rect.bottom + 4,
+        left: rect.left,
+        minWidth: Math.max(rect.width, 200),
+        zIndex: 200,
+      });
+    }
+    setOpen(o => !o);
+  }
 
   function requestDelete(v: string) {
     const warning = deleteWarning?.(v) ?? undefined;
@@ -955,13 +1244,13 @@ function DeletableSelect({ value, onChange, options, onDelete, defaultLabel, def
 
   return (
     <div ref={ref} className={`relative ${className}`}>
-      <button type="button" onClick={() => setOpen(o => !o)}
+      <button type="button" onClick={handleToggle}
         className="w-full px-4 py-2 border rounded-lg bg-white text-sm flex items-center gap-2 min-w-[130px]">
         <span className="flex-1 text-left truncate">{value === defaultValue ? defaultLabel : selectedLabel}</span>
         <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className={`flex-shrink-0 transition-transform ${open ? 'rotate-180' : ''}`}><polyline points="6 9 12 15 18 9"/></svg>
       </button>
       {open && (
-        <div className="absolute top-full left-0 mt-1 bg-white border border-gray-200 rounded-lg shadow-lg z-50 min-w-[200px] max-h-64 overflow-y-auto">
+        <div ref={dropdownRef} className="bg-white border border-gray-200 rounded-lg shadow-lg max-h-64 overflow-y-auto" style={dropdownStyle}>
           <button type="button" onClick={() => { onChange(defaultValue); setOpen(false); }}
             className={`w-full px-4 py-2 text-left text-sm hover:bg-gray-50 transition-colors ${value === defaultValue ? 'font-semibold' : ''}`}>
             {defaultLabel}
@@ -1139,22 +1428,11 @@ function EditFiltersPopup({
 
 // ─── Invite Panel ────────────────────────────────────────────────────────────
 
-interface RsvpFormConfig {
-  formName: string;
-  hostedBy: string;
-  nameFieldLabel: string;
-  confirmationHeader: string;
-  confirmationSubheader: string;
-  confirmationSignature: string;
-  fields: { id: string; label: string; required: boolean; type?: string; options?: string[] }[];
-  createdAt: string;
-}
-
 const RSVP_FORM_KEY = (eventId: string) => `lokeet_portal_rsvp_form_${eventId}`;
 
 type InviteView = 'choose' | 'public-form' | 'direct';
 
-function InvitePanel({ event, onClose, displayName }: { event: PortalEvent; onClose: () => void; displayName: string }) {
+function InvitePanel({ event, onClose, displayName, username }: { event: PortalEvent; onClose: () => void; displayName: string; username: string }) {
   const [view, setView] = useState<InviteView>('choose');
 
   const closeIcon = (
@@ -1186,10 +1464,16 @@ function InvitePanel({ event, onClose, displayName }: { event: PortalEvent; onCl
             {view !== 'choose' && <div className="mb-1">{backBtn('Invite Options')}</div>}
             <h2 className="text-lg font-bold">
               {view === 'choose' && 'Invite People'}
-              {view === 'public-form' && 'Public Intake Form'}
+              {view === 'public-form' && 'Send Form'}
               {view === 'direct' && 'Email or Text'}
             </h2>
-            <p className="text-sm text-gray-500 truncate">{event.name || 'Untitled'}</p>
+            <p className="text-sm text-gray-500 truncate">
+              {[
+                event.name || 'Untitled',
+                event.date ? new Date(event.date + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : null,
+                event.city,
+              ].filter(Boolean).join(' · ')}
+            </p>
           </div>
           {closeIcon}
         </div>
@@ -1200,18 +1484,6 @@ function InvitePanel({ event, onClose, displayName }: { event: PortalEvent; onCl
           {/* ── Choose view ── */}
           {view === 'choose' && (
             <div className="space-y-4">
-              {/* Event summary */}
-              <div className="bg-gray-50 rounded-xl p-4 border border-gray-100 mb-6">
-                <p className="font-semibold text-gray-900 mb-1">{event.name || 'Untitled'}</p>
-                {event.date && (
-                  <div className="flex items-center gap-1.5 text-sm text-[#42a746] font-medium">
-                    <Calendar className="w-3.5 h-3.5" />
-                    <span>{formatDate(event.date)}</span>
-                  </div>
-                )}
-                {event.city && <p className="text-sm text-gray-500 mt-1">{event.city}</p>}
-              </div>
-
               <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-3">Choose how to invite</p>
 
               {/* Public form card */}
@@ -1228,8 +1500,8 @@ function InvitePanel({ event, onClose, displayName }: { event: PortalEvent; onCl
                     </svg>
                   </div>
                   <div className="flex-1 min-w-0">
-                    <p className="font-semibold text-gray-900 mb-1">Public Intake Form</p>
-                    <p className="text-sm text-gray-500 leading-snug">Build a signup form for this event and share a link — anyone can fill it out to request an invite.</p>
+                    <p className="font-semibold text-gray-900 mb-1">Send Form</p>
+                    <p className="text-sm text-gray-500 leading-snug">Create or choose a form to share — anyone with the link can fill it out to request an invite.</p>
                   </div>
                   <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="text-gray-400 flex-shrink-0 mt-1">
                     <polyline points="9 18 15 12 9 6"/>
@@ -1264,7 +1536,7 @@ function InvitePanel({ event, onClose, displayName }: { event: PortalEvent; onCl
 
           {/* ── Public Form view ── */}
           {view === 'public-form' && (
-            <PublicFormBuilder event={event} displayName={displayName} />
+            <PublicFormBuilder event={event} displayName={displayName} username={username} />
           )}
 
           {/* ── Direct / Coming Soon view ── */}
@@ -1295,61 +1567,237 @@ function InvitePanel({ event, onClose, displayName }: { event: PortalEvent; onCl
 
 // ─── Public Form Builder ──────────────────────────────────────────────────────
 
-function PublicFormBuilder({ event, displayName }: { event: PortalEvent; displayName: string }) {
-  const storageKey = RSVP_FORM_KEY(event.id);
+const FORMS_LIST_KEY = (eventId: string) => `lokeet_portal_forms_list_${eventId}`;
+const TEMPLATE_KEY = (type: 'public-intake' | 'custom') => `lokeet_template_${type}`;
 
-  const loadSaved = (): RsvpFormConfig | null => {
+function toSlug(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9\s-]/g, '').trim().replace(/\s+/g, '-').replace(/-+/g, '-').slice(0, 60) || 'form';
+}
+
+function PublicFormBuilder({ event, displayName, username }: { event: PortalEvent; displayName: string; username: string }) {
+
+  function loadForms(): RsvpFormConfig[] {
     try {
-      const s = localStorage.getItem(storageKey);
-      return s ? JSON.parse(s) : null;
-    } catch { return null; }
-  };
+      const listKey = FORMS_LIST_KEY(event.id);
+      const listData = localStorage.getItem(listKey);
+      if (listData) return JSON.parse(listData);
+      // Migrate from old single-form key
+      const oldData = localStorage.getItem(RSVP_FORM_KEY(event.id));
+      if (oldData) {
+        const old = JSON.parse(oldData);
+        const list = [old];
+        localStorage.setItem(listKey, JSON.stringify(list));
+        return list;
+      }
+      return [];
+    } catch { return []; }
+  }
 
-  const init = loadSaved();
+  const initialForms = loadForms();
+  const [forms, setForms] = useState<RsvpFormConfig[]>(initialForms);
+  const [panelView, setPanelView] = useState<'list' | 'detail' | 'builder'>('list');
+  const [activeIdx, setActiveIdx] = useState<number | null>(null);
+  const [showingResponses, setShowingResponses] = useState(false);
+  const [responses, setResponses] = useState<Record<string, string>[] | null>(null);
+  const [loadingResponses, setLoadingResponses] = useState(false);
+  const [copied, setCopied] = useState(false);
 
-  const [saved, setSaved] = useState<RsvpFormConfig | null>(init);
-  const [editing, setEditing] = useState<boolean>(init === null);
-  const [formName, setFormName] = useState(init?.formName ?? event.name ?? '');
-  const [hostedBy, setHostedBy] = useState(init?.hostedBy ?? displayName);
-  const [nameFieldLabel, setNameFieldLabel] = useState(init?.nameFieldLabel ?? 'Full Name');
-  const [confirmationHeader, setConfirmationHeader] = useState(init?.confirmationHeader ?? "You're on the list!");
-  const [confirmationSubheader, setConfirmationSubheader] = useState(init?.confirmationSubheader ?? "Thank you for your interest! We'll be in touch soon.");
-  const [confirmationSignature, setConfirmationSignature] = useState(init?.confirmationSignature ?? (displayName ? `Hosted by ${displayName}` : ''));
+  // Builder state
+  const [formName, setFormName] = useState('');
+  const [formDescription, setFormDescription] = useState('');
+  const [hostedBy, setHostedBy] = useState(displayName);
+  const [submitButtonText, setSubmitButtonText] = useState('Request Invite');
+  const [nameFieldLabel, setNameFieldLabel] = useState('Full Name');
+  const [confirmationHeader, setConfirmationHeader] = useState("You're on the list!");
+  const [confirmationSubheader, setConfirmationSubheader] = useState("Thank you for your interest! We'll be in touch soon.");
+  const [confirmationSignature, setConfirmationSignature] = useState(displayName ? `Hosted by ${displayName}` : '');
   const [builderStep, setBuilderStep] = useState<'fields' | 'confirmation'>('fields');
   const [editingNameLabel, setEditingNameLabel] = useState(false);
-  const [customFields, setCustomFields] = useState<{ id: string; label: string; required: boolean; type: string; options?: string[] }[]>(
-    init?.fields.filter(f => !['name', 'email', 'hosted_by'].includes(f.id)).map(f => ({ ...f, type: f.type ?? 'text' })) ?? []
-  );
-  const [showingResponses, setShowingResponses] = useState(false);
+  const [customFields, setCustomFields] = useState<{ id: string; label: string; required: boolean; type: string; options?: string[] }[]>([]);
   const [addingField, setAddingField] = useState(false);
   const [newFieldLabel, setNewFieldLabel] = useState('');
   const [newFieldType, setNewFieldType] = useState('text');
   const [newFieldOptions, setNewFieldOptions] = useState(['Yes', 'No']);
   const [newOptionDraft, setNewOptionDraft] = useState('');
-  const [copied, setCopied] = useState(false);
+  const [editingFieldIdx, setEditingFieldIdx] = useState<number | null>(null);
+  const [editFieldLabel, setEditFieldLabel] = useState('');
+  const [editFieldType, setEditFieldType] = useState('text');
+  const [editFieldOptions, setEditFieldOptions] = useState<string[]>([]);
+  const [editOptionDraft, setEditOptionDraft] = useState('');
+  const [pendingDeleteField, setPendingDeleteField] = useState<{ idx: number; label: string } | null>(null);
   const nameLabelRef = useRef<HTMLInputElement>(null);
+  const [isCustomMode, setIsCustomMode] = useState(false);
+  const [includeNameField, setIncludeNameField] = useState(true);
+  const [includeEmailField, setIncludeEmailField] = useState(true);
+  const [isEditingTemplate, setIsEditingTemplate] = useState(false);
+  const [editingTemplateType, setEditingTemplateType] = useState<'public-intake' | 'custom' | null>(null);
+  const [templateName, setTemplateName] = useState('');
+  const [templateDescription, setTemplateDescription] = useState('');
 
-  const formLink = `${typeof window !== 'undefined' ? window.location.origin : 'https://lokeet.io'}/rsvp/${event.id}`;
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://lokeet.io';
 
-  function saveForm() {
-    const config: RsvpFormConfig = {
+  function getFormLink(f: RsvpFormConfig): string {
+    const slug = toSlug(f.formName || event.name || 'form');
+    return username ? `${origin}/${username}/form/${slug}` : `${origin}/rsvp/${event.id}`;
+  }
+
+  function openBuilder(idx: number | null) {
+    if (idx !== null && forms[idx]) {
+      const f = forms[idx];
+      setFormName(f.formName);
+      setFormDescription(f.description ?? '');
+      setHostedBy(f.hostedBy);
+      setNameFieldLabel(f.nameFieldLabel);
+      setSubmitButtonText(f.submitButtonText ?? 'Request Invite');
+      setConfirmationHeader(f.confirmationHeader);
+      setConfirmationSubheader(f.confirmationSubheader);
+      setConfirmationSignature(f.confirmationSignature);
+      setCustomFields(f.fields.filter(x => !['name', 'email', 'hosted_by'].includes(x.id)).map(x => ({ ...x, type: x.type ?? 'text' })));
+      const hasName = f.fields.some(x => x.id === 'name');
+      const hasEmail = f.fields.some(x => x.id === 'email');
+      setIncludeNameField(hasName);
+      setIncludeEmailField(hasEmail);
+      setIsCustomMode(!hasName || !hasEmail);
+    } else {
+      // Public Intake Form template — load saved template or fall back to defaults
+      const saved = (() => { try { const r = localStorage.getItem(TEMPLATE_KEY('public-intake')); return r ? JSON.parse(r) : null; } catch { return null; } })();
+      setFormName(event.name ?? '');
+      setFormDescription(saved?.description ?? '');
+      setHostedBy(saved?.hostedBy ?? displayName);
+      setNameFieldLabel(saved?.nameFieldLabel ?? 'Full Name');
+      setSubmitButtonText(saved?.submitButtonText ?? 'Request Invite');
+      setConfirmationHeader(saved?.confirmationHeader ?? "You're on the list!");
+      setConfirmationSubheader(saved?.confirmationSubheader ?? "Thank you for your interest! We'll be in touch soon.");
+      setConfirmationSignature(saved?.confirmationSignature ?? (displayName ? `Hosted by ${displayName}` : ''));
+      setCustomFields(saved?.customFields ?? []);
+      setIncludeNameField(true);
+      setIncludeEmailField(true);
+      setIsCustomMode(false);
+    }
+    setIsEditingTemplate(false);
+    setEditingTemplateType(null);
+    setBuilderStep('fields');
+    setAddingField(false);
+    setEditingFieldIdx(null);
+    setEditingNameLabel(false);
+    setNewFieldLabel('');
+    setNewFieldType('text');
+    setNewFieldOptions(['Yes', 'No']);
+    setNewOptionDraft('');
+    setActiveIdx(idx);
+    setPanelView('builder');
+  }
+
+  function openCustomBuilder() {
+    const saved = (() => { try { const r = localStorage.getItem(TEMPLATE_KEY('custom')); return r ? JSON.parse(r) : null; } catch { return null; } })();
+    setFormName(saved?.formName ?? '');
+    setFormDescription(saved?.description ?? '');
+    setHostedBy(saved?.hostedBy ?? '');
+    setNameFieldLabel(saved?.nameFieldLabel ?? 'Full Name');
+    setSubmitButtonText(saved?.submitButtonText ?? '');
+    setConfirmationHeader(saved?.confirmationHeader ?? '');
+    setConfirmationSubheader(saved?.confirmationSubheader ?? '');
+    setConfirmationSignature(saved?.confirmationSignature ?? '');
+    setCustomFields(saved?.customFields ?? []);
+    setIncludeNameField(saved?.includeNameField ?? true);
+    setIncludeEmailField(saved?.includeEmailField ?? true);
+    setIsCustomMode(true);
+    setIsEditingTemplate(false);
+    setEditingTemplateType(null);
+    setBuilderStep('fields');
+    setAddingField(false);
+    setEditingFieldIdx(null);
+    setEditingNameLabel(false);
+    setNewFieldLabel('');
+    setNewFieldType('text');
+    setNewFieldOptions(['Yes', 'No']);
+    setNewOptionDraft('');
+    setActiveIdx(null);
+    setPanelView('builder');
+  }
+
+  function openEditTemplate(type: 'public-intake' | 'custom') {
+    const saved = (() => { try { const r = localStorage.getItem(TEMPLATE_KEY(type)); return r ? JSON.parse(r) : null; } catch { return null; } })();
+    const isCustom = type === 'custom';
+    setTemplateName(saved?.templateName ?? '');
+    setTemplateDescription(saved?.templateDescription ?? '');
+    setFormName(saved?.formName ?? '');
+    setFormDescription(saved?.description ?? '');
+    setHostedBy(saved?.hostedBy ?? (isCustom ? '' : displayName));
+    setNameFieldLabel(saved?.nameFieldLabel ?? 'Full Name');
+    setSubmitButtonText(saved?.submitButtonText ?? (isCustom ? '' : 'Request Invite'));
+    setConfirmationHeader(saved?.confirmationHeader ?? (isCustom ? '' : "You're on the list!"));
+    setConfirmationSubheader(saved?.confirmationSubheader ?? (isCustom ? '' : "Thank you for your interest! We'll be in touch soon."));
+    setConfirmationSignature(saved?.confirmationSignature ?? (isCustom ? '' : (displayName ? `Hosted by ${displayName}` : '')));
+    setCustomFields(saved?.customFields ?? []);
+    setIncludeNameField(saved?.includeNameField ?? true);
+    setIncludeEmailField(saved?.includeEmailField ?? true);
+    setIsCustomMode(isCustom);
+    setIsEditingTemplate(true);
+    setEditingTemplateType(type);
+    setBuilderStep('fields');
+    setAddingField(false);
+    setEditingFieldIdx(null);
+    setEditingNameLabel(false);
+    setNewFieldLabel('');
+    setNewFieldType('text');
+    setNewFieldOptions(['Yes', 'No']);
+    setNewOptionDraft('');
+    setActiveIdx(null);
+    setPanelView('builder');
+  }
+
+  function saveTemplate() {
+    if (!editingTemplateType) return;
+    const data = {
+      templateName,
+      templateDescription,
       formName,
+      description: formDescription,
       hostedBy,
       nameFieldLabel,
+      submitButtonText,
+      confirmationHeader,
+      confirmationSubheader,
+      confirmationSignature,
+      customFields,
+      includeNameField,
+      includeEmailField,
+    };
+    localStorage.setItem(TEMPLATE_KEY(editingTemplateType), JSON.stringify(data));
+    setIsEditingTemplate(false);
+    setEditingTemplateType(null);
+    setPanelView('list');
+  }
+
+  function saveForm() {
+    const slug = toSlug(formName || event.name || 'form');
+    const config: RsvpFormConfig = {
+      formName,
+      description: formDescription || undefined,
+      hostedBy,
+      nameFieldLabel,
+      submitButtonText: submitButtonText || undefined,
       confirmationHeader,
       confirmationSubheader,
       confirmationSignature,
       fields: [
-        { id: 'name',      label: nameFieldLabel, required: false },
-        { id: 'email',     label: 'Email',        required: true  },
-        { id: 'hosted_by', label: 'Hosted By',    required: false },
+        ...(!isCustomMode || includeNameField ? [{ id: 'name', label: nameFieldLabel, required: false }] : []),
+        ...(!isCustomMode || includeEmailField ? [{ id: 'email', label: 'Email', required: true }] : []),
+        { id: 'hosted_by', label: 'Hosted By', required: false },
         ...customFields,
       ],
-      createdAt: init?.createdAt ?? new Date().toISOString(),
+      createdAt: activeIdx !== null ? forms[activeIdx].createdAt : new Date().toISOString(),
     };
-    localStorage.setItem(storageKey, JSON.stringify(config));
-    setSaved(config);
-    setEditing(false);
+    const newForms = activeIdx !== null
+      ? forms.map((f, i) => i === activeIdx ? config : f)
+      : [...forms, config];
+    localStorage.setItem(FORMS_LIST_KEY(event.id), JSON.stringify(newForms));
+    setForms(newForms);
+    const newIdx = activeIdx !== null ? activeIdx : newForms.length - 1;
+    setActiveIdx(newIdx);
+    setPanelView('detail');
+    api.savePortalForm(slug, config);
   }
 
   const FIELD_TYPES = [
@@ -1377,20 +1825,94 @@ function PublicFormBuilder({ event, displayName }: { event: PortalEvent; display
     setAddingField(false);
   }
 
-  function copyLink() {
-    navigator.clipboard.writeText(formLink).catch(() => {});
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  // ── List view ──
+  if (panelView === 'list') {
+    return (
+      <div className="space-y-5">
+        {forms.length > 0 && (
+          <div className="space-y-2">
+            <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Your Forms</p>
+            {forms.map((f, i) => (
+              <button key={i} type="button"
+                onClick={() => { setActiveIdx(i); setShowingResponses(false); setResponses(null); setPanelView('detail'); }}
+                className="w-full text-left bg-white border-2 border-gray-100 rounded-xl p-4 hover:border-gray-300 transition-colors">
+                <p className="font-semibold text-gray-900 text-sm">{f.formName || 'Untitled Form'}</p>
+                <p className="text-xs text-gray-400 mt-0.5">
+                  {f.fields.filter(x => x.id !== 'hosted_by').length} fields · Created {new Date(f.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                </p>
+              </button>
+            ))}
+          </div>
+        )}
+
+        <div className="space-y-2">
+          <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Templates</p>
+
+          {/* Public Intake Form template */}
+          <div className="bg-white border-2 border-gray-100 rounded-xl overflow-hidden">
+            <div className="flex items-stretch">
+              <div className="flex-1 p-4 flex items-start gap-3">
+                <div className="w-8 h-8 rounded-lg bg-gray-900 flex items-center justify-center flex-shrink-0 mt-0.5">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <rect x="3" y="3" width="18" height="18" rx="3"/><line x1="8" y1="8" x2="16" y2="8"/><line x1="8" y1="12" x2="16" y2="12"/><line x1="8" y1="16" x2="12" y2="16"/>
+                  </svg>
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="font-semibold text-gray-900 text-sm mb-0.5">Public Intake Form</p>
+                  <p className="text-xs text-gray-400 leading-snug">Pre-filled with event info and standard name + email fields.</p>
+                </div>
+              </div>
+              <div className="border-l border-gray-100 flex-shrink-0 flex flex-col">
+                <button type="button" onClick={() => openBuilder(null)} title="Create new form"
+                  className="flex-1 px-3 flex items-center justify-center text-gray-300 hover:text-gray-700 hover:bg-gray-50 transition-colors border-b border-gray-100">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                </button>
+                <button type="button" onClick={() => openEditTemplate('public-intake')} title="Edit template"
+                  className="flex-1 px-3 flex items-center justify-center text-gray-300 hover:text-gray-600 hover:bg-gray-50 transition-colors">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Custom Form template */}
+          <div className="bg-white border-2 border-gray-100 rounded-xl overflow-hidden">
+            <div className="flex items-stretch">
+              <div className="flex-1 p-4 flex items-start gap-3">
+                <div className="w-8 h-8 rounded-lg bg-gray-200 flex items-center justify-center flex-shrink-0 mt-0.5">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-gray-600">
+                    <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+                  </svg>
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="font-semibold text-gray-900 text-sm mb-0.5">Custom Form</p>
+                  <p className="text-xs text-gray-400 leading-snug">Blank form — add only what you need. All fields optional and removable.</p>
+                </div>
+              </div>
+              <div className="border-l border-gray-100 flex-shrink-0 flex flex-col">
+                <button type="button" onClick={() => openCustomBuilder()} title="Create new form"
+                  className="flex-1 px-3 flex items-center justify-center text-gray-300 hover:text-gray-700 hover:bg-gray-50 transition-colors border-b border-gray-100">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                </button>
+                <button type="button" onClick={() => openEditTemplate('custom')} title="Edit template"
+                  className="flex-1 px-3 flex items-center justify-center text-gray-300 hover:text-gray-600 hover:bg-gray-50 transition-colors">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
   }
 
-  // ── Live view (after saving) ──
-  if (saved && !editing) {
-    // ── Responses sub-view ──
-    if (showingResponses) {
-      const raw = typeof window !== 'undefined' ? localStorage.getItem(`lokeet_portal_rsvp_responses_${event.id}`) : null;
-      const responses: Record<string, string>[] = raw ? JSON.parse(raw) : [];
-      const visibleFields = saved.fields.filter(f => f.id !== 'hosted_by');
+  // ── Detail view ──
+  if (panelView === 'detail' && activeIdx !== null) {
+    const savedForm = forms[activeIdx];
+    const link = getFormLink(savedForm);
+    const visibleFields = savedForm.fields.filter(f => f.id !== 'hosted_by');
 
+    if (showingResponses) {
       return (
         <div className="space-y-5">
           <div className="flex items-center justify-between">
@@ -1399,10 +1921,13 @@ function PublicFormBuilder({ event, displayName }: { event: PortalEvent; display
               <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
               Back
             </button>
-            <span className="text-xs text-gray-400">{responses.length} {responses.length === 1 ? 'response' : 'responses'}</span>
+            <span className="text-xs text-gray-400">{loadingResponses ? '…' : `${responses?.length ?? 0} ${(responses?.length ?? 0) === 1 ? 'response' : 'responses'}`}</span>
           </div>
-
-          {responses.length === 0 ? (
+          {loadingResponses ? (
+            <div className="flex justify-center py-12">
+              <div className="w-5 h-5 border-2 border-gray-300 border-t-gray-900 rounded-full animate-spin" />
+            </div>
+          ) : (responses ?? []).length === 0 ? (
             <div className="flex flex-col items-center justify-center py-16 text-center gap-3">
               <div className="w-12 h-12 rounded-full bg-gray-100 flex items-center justify-center">
                 <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-gray-400"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
@@ -1411,10 +1936,10 @@ function PublicFormBuilder({ event, displayName }: { event: PortalEvent; display
             </div>
           ) : (
             <div className="space-y-3">
-              {responses.map((r, i) => (
+              {(responses ?? []).map((r, i) => (
                 <div key={i} className="bg-gray-50 rounded-xl border border-gray-100 p-4 space-y-2">
                   <div className="flex items-center justify-between mb-1">
-                    <span className="text-xs font-semibold text-gray-400">#{responses.length - i}</span>
+                    <span className="text-xs font-semibold text-gray-400">#{(responses ?? []).length - i}</span>
                     <span className="text-xs text-gray-400">
                       {r.submitted_at ? new Date(r.submitted_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''}
                     </span>
@@ -1438,25 +1963,30 @@ function PublicFormBuilder({ event, displayName }: { event: PortalEvent; display
       );
     }
 
-    // ── Form overview sub-view ──
     return (
       <div className="space-y-6">
-        <div className="bg-[#42a746]/10 border border-[#42a746]/30 rounded-xl p-4 flex items-start gap-3">
-          <div className="w-6 h-6 rounded-full bg-[#42a746] flex items-center justify-center flex-shrink-0 mt-0.5">
+        <button type="button" onClick={() => setPanelView('list')}
+          className="flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-900 transition-colors">
+          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+          All Forms
+        </button>
+
+        <div className="bg-gray-50 border border-gray-100 rounded-xl p-4 flex items-start gap-3">
+          <div className="w-6 h-6 rounded-full bg-gray-900 flex items-center justify-center flex-shrink-0 mt-0.5">
             <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
           </div>
           <div>
-            <p className="font-semibold text-gray-900 text-sm">{saved.formName || 'Your form'} is live</p>
-            <p className="text-xs text-gray-600 mt-0.5">Hosted by {saved.hostedBy || 'you'} · Share the link below.</p>
+            <p className="font-semibold text-gray-900 text-sm">{savedForm.formName || 'Your form'} is live</p>
+            <p className="text-xs text-gray-600 mt-0.5">Hosted by {savedForm.hostedBy || 'you'} · Share the link below.</p>
           </div>
         </div>
 
         <div>
           <label className="block text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">Invite Link</label>
           <div className="flex gap-2">
-            <div className="flex-1 px-3 py-2.5 bg-gray-50 border rounded-lg text-sm text-gray-700 truncate font-mono">{formLink}</div>
-            <button type="button" onClick={copyLink}
-              className={`flex-shrink-0 px-4 py-2.5 rounded-lg border-2 text-sm font-semibold transition-colors ${copied ? 'border-[#42a746] text-[#42a746] bg-[#42a746]/5' : 'border-gray-900 hover:bg-gray-50'}`}>
+            <div className="flex-1 px-3 py-2.5 bg-gray-50 border rounded-lg text-sm text-gray-700 truncate font-mono">{link}</div>
+            <button type="button" onClick={() => { navigator.clipboard.writeText(link).catch(() => {}); setCopied(true); setTimeout(() => setCopied(false), 2000); }}
+              className={`flex-shrink-0 px-4 py-2.5 rounded-lg border-2 text-sm font-semibold transition-colors ${copied ? 'border-gray-900 text-gray-900 bg-gray-50' : 'border-gray-900 hover:bg-gray-50'}`}>
               {copied ? 'Copied!' : 'Copy'}
             </button>
           </div>
@@ -1465,7 +1995,7 @@ function PublicFormBuilder({ event, displayName }: { event: PortalEvent; display
         <div>
           <label className="block text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">Form Fields</label>
           <div className="space-y-2">
-            {saved.fields.map(f => (
+            {savedForm.fields.map(f => (
               <div key={f.id} className="flex items-center justify-between px-3 py-2.5 bg-gray-50 rounded-lg border border-gray-100">
                 <span className="text-sm text-gray-800">{f.label}</span>
                 {f.required
@@ -1477,9 +2007,17 @@ function PublicFormBuilder({ event, displayName }: { event: PortalEvent; display
         </div>
 
         <div className="flex gap-3 pt-2">
-          <button type="button" onClick={() => { setBuilderStep('fields'); setEditing(true); }}
+          <button type="button" onClick={() => openBuilder(activeIdx)}
             className="flex-1 py-2.5 border rounded-lg text-sm hover:bg-gray-50 transition-colors">Edit Form</button>
-          <button type="button" onClick={() => setShowingResponses(true)}
+          <button type="button" onClick={async () => {
+            setShowingResponses(true);
+            setLoadingResponses(true);
+            setResponses(null);
+            const slug = toSlug(savedForm.formName || event.name || 'form');
+            const data = await api.getPortalFormResponses(slug);
+            setResponses(data);
+            setLoadingResponses(false);
+          }}
             className="flex-1 py-2.5 border-2 border-gray-900 rounded-lg text-sm font-semibold hover:bg-gray-50 transition-colors">
             View Responses
           </button>
@@ -1492,7 +2030,43 @@ function PublicFormBuilder({ event, displayName }: { event: PortalEvent; display
   if (builderStep === 'fields') {
     return (
       <div className="space-y-5">
-        <p className="text-sm text-gray-500">Build the form people will fill out to request an invite.</p>
+        <div className="flex items-center justify-between">
+          <button type="button" onClick={() => { if (isEditingTemplate) { setIsEditingTemplate(false); setEditingTemplateType(null); } setPanelView(activeIdx !== null ? 'detail' : 'list'); }}
+            className="flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-900 transition-colors">
+            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+            {isEditingTemplate ? 'Cancel' : activeIdx !== null ? 'Back to Form' : 'All Forms'}
+          </button>
+          {isEditingTemplate && (
+            <span className="text-xs font-semibold text-amber-600 bg-amber-50 border border-amber-200 px-2 py-0.5 rounded-full">Editing Template</span>
+          )}
+        </div>
+        <p className="text-sm text-gray-500">{isEditingTemplate ? 'Changes here will apply to all future forms created from this template.' : 'Build the form people will fill out to request an invite.'}</p>
+
+        {/* Template Name + Template Description — only in template-edit mode */}
+        {isEditingTemplate && (
+          <>
+            <div>
+              <label className="block text-sm font-medium mb-1">Template Name</label>
+              <input
+                type="text"
+                value={templateName}
+                onChange={e => setTemplateName(e.target.value)}
+                placeholder="e.g. Public Intake Form"
+                className="w-full px-4 py-2.5 border rounded-lg text-sm focus:ring-2 focus:ring-[#42a746] focus:border-transparent"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium mb-1">Template Description</label>
+              <textarea
+                value={templateDescription}
+                onChange={e => setTemplateDescription(e.target.value)}
+                rows={2}
+                placeholder="Describe what this template is for…"
+                className="w-full px-4 py-2.5 border rounded-lg text-sm focus:ring-2 focus:ring-[#42a746] focus:border-transparent resize-none"
+              />
+            </div>
+          </>
+        )}
 
         {/* Form Name */}
         <div>
@@ -1512,53 +2086,86 @@ function PublicFormBuilder({ event, displayName }: { event: PortalEvent; display
           <input
             type="text"
             value={hostedBy}
-            onChange={e => setHostedBy(e.target.value)}
+            onChange={e => { setHostedBy(e.target.value); setConfirmationSignature(e.target.value ? `Hosted by ${e.target.value}` : ''); }}
             placeholder="Your name or organization"
             className="w-full px-4 py-2.5 border rounded-lg text-sm focus:ring-2 focus:ring-[#42a746] focus:border-transparent"
           />
         </div>
 
-        {/* Default Fields */}
+        {/* Form Description */}
         <div>
-          <label className="block text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">Default Fields</label>
-          <div className="space-y-2">
-            {/* Name field — editable label, not required */}
-            <div className="flex items-center gap-2 px-3 py-2.5 bg-gray-50 rounded-lg border border-gray-100">
-              {editingNameLabel ? (
-                <input
-                  ref={nameLabelRef}
-                  autoFocus
-                  type="text"
-                  value={nameFieldLabel}
-                  onChange={e => setNameFieldLabel(e.target.value)}
-                  onBlur={() => setEditingNameLabel(false)}
-                  onKeyDown={e => { if (e.key === 'Enter' || e.key === 'Escape') setEditingNameLabel(false); }}
-                  className="flex-1 text-sm bg-white border rounded px-2 py-0.5 focus:ring-1 focus:ring-[#42a746] focus:border-transparent"
-                />
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setEditingNameLabel(true)}
-                  className="flex-1 text-left text-sm text-gray-800 flex items-center gap-1.5 group"
-                  title="Click to rename"
-                >
-                  {nameFieldLabel}
-                  <Pencil className="w-3 h-3 text-gray-300 group-hover:text-gray-500 transition-colors" />
-                </button>
-              )}
-              <span className="text-xs text-gray-300 flex-shrink-0">Optional</span>
-            </div>
+          <label className="block text-sm font-medium mb-1">Form Description</label>
+          <textarea
+            value={formDescription}
+            onChange={e => setFormDescription(e.target.value)}
+            rows={2}
+            placeholder="A short description shown at the top of the form…"
+            className="w-full px-4 py-2.5 border rounded-lg text-sm focus:ring-2 focus:ring-[#42a746] focus:border-transparent resize-none"
+          />
+        </div>
 
-            {/* Email — required, locked */}
-            <div className="flex items-center justify-between px-3 py-2.5 bg-gray-50 rounded-lg border border-gray-100">
-              <span className="text-sm text-gray-800">Email</span>
-              <span className="text-xs text-gray-400 flex items-center gap-1">
-                <svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-                Required
-              </span>
+        {/* Default Fields */}
+        {(!isCustomMode || includeNameField || includeEmailField) && (
+          <div>
+            <label className="block text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">Default Fields</label>
+            <div className="space-y-2">
+              {/* Name field */}
+              {(!isCustomMode || includeNameField) && (
+                <div className="flex items-center gap-2 px-3 py-2.5 bg-gray-50 rounded-lg border border-gray-100">
+                  {editingNameLabel ? (
+                    <input
+                      ref={nameLabelRef}
+                      autoFocus
+                      type="text"
+                      value={nameFieldLabel}
+                      onChange={e => setNameFieldLabel(e.target.value)}
+                      onBlur={() => setEditingNameLabel(false)}
+                      onKeyDown={e => { if (e.key === 'Enter' || e.key === 'Escape') setEditingNameLabel(false); }}
+                      className="flex-1 text-sm bg-white border rounded px-2 py-0.5 focus:ring-1 focus:ring-[#42a746] focus:border-transparent"
+                    />
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setEditingNameLabel(true)}
+                      className="flex-1 text-left text-sm text-gray-800 flex items-center gap-1.5 group"
+                      title="Click to rename"
+                    >
+                      {nameFieldLabel}
+                      <Pencil className="w-3 h-3 text-gray-300 group-hover:text-gray-500 transition-colors" />
+                    </button>
+                  )}
+                  <span className="text-xs text-gray-300 flex-shrink-0">Optional</span>
+                  {isCustomMode && (
+                    <button type="button" onClick={() => setIncludeNameField(false)} className="text-gray-300 hover:text-red-400 transition-colors flex-shrink-0" title="Remove field">
+                      <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* Email field */}
+              {(!isCustomMode || includeEmailField) && (
+                <div className="flex items-center justify-between px-3 py-2.5 bg-gray-50 rounded-lg border border-gray-100">
+                  <span className="text-sm text-gray-800">Email</span>
+                  <div className="flex items-center gap-2">
+                    {!isCustomMode && (
+                      <span className="text-xs text-gray-400 flex items-center gap-1">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                        Required
+                      </span>
+                    )}
+                    {isCustomMode && <span className="text-xs text-gray-300">Optional</span>}
+                    {isCustomMode && (
+                      <button type="button" onClick={() => setIncludeEmailField(false)} className="text-gray-300 hover:text-red-400 transition-colors flex-shrink-0" title="Remove field">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
-        </div>
+        )}
 
         {/* Custom questions */}
         <div>
@@ -1571,24 +2178,89 @@ function PublicFormBuilder({ event, displayName }: { event: PortalEvent; display
             )}
             {customFields.map((f, i) => {
               const typeMeta = FIELD_TYPES.find(t => t.type === f.type);
+              const isEditing = editingFieldIdx === i;
+
+              if (isEditing) {
+                return (
+                  <div key={f.id} className="border-2 border-gray-900 rounded-xl p-4 space-y-4">
+                    {/* Type picker */}
+                    <div>
+                      <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">Field Type</p>
+                      <div className="grid grid-cols-4 gap-1.5">
+                        {FIELD_TYPES.map(ft => (
+                          <button key={ft.type} type="button" onClick={() => setEditFieldType(ft.type)}
+                            className={`flex flex-col items-center gap-1 px-1 py-2 rounded-lg border text-center transition-colors ${editFieldType === ft.type ? 'border-gray-900 bg-gray-50 text-gray-900' : 'border-gray-100 text-gray-400 hover:border-gray-300 hover:text-gray-600'}`}>
+                            {ft.icon}
+                            <span className="text-[10px] leading-tight font-medium">{ft.label}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    {/* Label */}
+                    <div>
+                      <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-1">Question</p>
+                      <input autoFocus type="text" value={editFieldLabel}
+                        onChange={e => setEditFieldLabel(e.target.value)}
+                        className="w-full px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-[#42a746] focus:border-transparent"
+                      />
+                    </div>
+                    {/* Options (for radio / checkbox / select) */}
+                    {needsOptions(editFieldType) && (
+                      <div>
+                        <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-1">Options</p>
+                        <div className="space-y-1.5 mb-2">
+                          {editFieldOptions.map((opt, oi) => (
+                            <div key={oi} className="flex items-center gap-2">
+                              <span className="w-1.5 h-1.5 rounded-full bg-gray-300 flex-shrink-0" />
+                              <span className="flex-1 text-sm text-gray-700">{opt}</span>
+                              <button type="button" onClick={() => setEditFieldOptions(p => p.filter((_, idx) => idx !== oi))}
+                                className="text-gray-300 hover:text-red-500 transition-colors leading-none text-base font-bold">×</button>
+                            </div>
+                          ))}
+                        </div>
+                        <div className="flex gap-2">
+                          <input type="text" value={editOptionDraft}
+                            onChange={e => setEditOptionDraft(e.target.value)}
+                            onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); const v = editOptionDraft.trim(); if (v) { setEditFieldOptions(p => [...p, v]); setEditOptionDraft(''); } } }}
+                            placeholder="Add option…"
+                            className="flex-1 px-3 py-1.5 border rounded-lg text-sm focus:ring-1 focus:ring-[#42a746] focus:border-transparent"
+                          />
+                          <button type="button"
+                            onClick={() => { const v = editOptionDraft.trim(); if (v) { setEditFieldOptions(p => [...p, v]); setEditOptionDraft(''); } }}
+                            className="px-3 py-1.5 border border-gray-300 rounded-lg text-xs font-semibold hover:bg-gray-50 transition-colors">Add</button>
+                        </div>
+                      </div>
+                    )}
+                    {/* Actions */}
+                    <div className="flex gap-2 pt-1">
+                      <button type="button" onClick={() => setEditingFieldIdx(null)}
+                        className="flex-1 py-2 border rounded-lg text-sm hover:bg-gray-50 transition-colors">Cancel</button>
+                      <button type="button" disabled={!editFieldLabel.trim()}
+                        onClick={() => {
+                          const options = needsOptions(editFieldType) ? editFieldOptions.filter(o => o.trim()) : undefined;
+                          setCustomFields(p => p.map((cf, ci) => ci === i ? { ...cf, label: editFieldLabel, type: editFieldType, ...(options ? { options } : { options: undefined }) } : cf));
+                          setEditingFieldIdx(null);
+                        }}
+                        className="flex-1 py-2 border-2 border-gray-900 rounded-lg text-sm font-semibold hover:bg-gray-50 transition-colors disabled:opacity-40">
+                        Save Changes
+                      </button>
+                    </div>
+                  </div>
+                );
+              }
+
               return (
                 <div key={f.id} className="flex items-center gap-2 px-3 py-2.5 bg-white border rounded-lg">
                   {customFields.length >= 2 && (
                     <div className="flex flex-col flex-shrink-0">
-                      <button
-                        type="button"
-                        disabled={i === 0}
+                      <button type="button" disabled={i === 0}
                         onClick={() => setCustomFields(p => { const a = [...p]; [a[i - 1], a[i]] = [a[i], a[i - 1]]; return a; })}
-                        className="p-1.5 text-gray-400 hover:text-gray-700 disabled:opacity-20 disabled:cursor-not-allowed transition-colors"
-                      >
+                        className="p-1.5 text-gray-400 hover:text-gray-700 disabled:opacity-20 disabled:cursor-not-allowed transition-colors">
                         <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="18 15 12 9 6 15"/></svg>
                       </button>
-                      <button
-                        type="button"
-                        disabled={i === customFields.length - 1}
+                      <button type="button" disabled={i === customFields.length - 1}
                         onClick={() => setCustomFields(p => { const a = [...p]; [a[i], a[i + 1]] = [a[i + 1], a[i]]; return a; })}
-                        className="p-1.5 text-gray-400 hover:text-gray-700 disabled:opacity-20 disabled:cursor-not-allowed transition-colors"
-                      >
+                        className="p-1.5 text-gray-400 hover:text-gray-700 disabled:opacity-20 disabled:cursor-not-allowed transition-colors">
                         <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
                       </button>
                     </div>
@@ -1600,7 +2272,19 @@ function PublicFormBuilder({ event, displayName }: { event: PortalEvent; display
                       <p className="text-xs text-gray-400 mt-0.5 truncate">{f.options.join(' · ')}</p>
                     )}
                   </div>
-                  <button type="button" onClick={() => setCustomFields(p => p.filter((_, idx) => idx !== i))}
+                  <button type="button"
+                    onClick={() => { setEditFieldLabel(f.label); setEditFieldType(f.type ?? 'text'); setEditFieldOptions(f.options ? [...f.options] : []); setEditOptionDraft(''); setEditingFieldIdx(i); setAddingField(false); }}
+                    className="text-gray-300 hover:text-gray-700 transition-colors flex-shrink-0 p-1" title="Edit question">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                  </button>
+                  <button type="button"
+                    onClick={() => {
+                      if (typeof window !== 'undefined' && localStorage.getItem(DELETE_PREF_KEY) === 'true') {
+                        setCustomFields(p => p.filter((_, idx) => idx !== i));
+                      } else {
+                        setPendingDeleteField({ idx: i, label: f.label });
+                      }
+                    }}
                     className="text-gray-300 hover:text-red-500 transition-colors text-base leading-none font-bold flex-shrink-0">×</button>
                 </div>
               );
@@ -1697,20 +2381,42 @@ function PublicFormBuilder({ event, displayName }: { event: PortalEvent; display
           )}
         </div>
 
-        {/* Next */}
+        {/* Submit button text */}
+        <div>
+          <label className="block text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">Submit Button Text</label>
+          <input
+            type="text"
+            value={submitButtonText}
+            onChange={e => setSubmitButtonText(e.target.value)}
+            placeholder="Request Invite"
+            className="w-full px-4 py-3 border rounded-lg focus:ring-2 focus:ring-[#42a746] focus:border-transparent text-sm"
+          />
+        </div>
+
+        {/* Next / Save */}
         <div className="flex gap-3 pt-2">
-          {saved && (
-            <button type="button" onClick={() => setEditing(false)}
-              className="flex-1 py-3 border rounded-lg text-sm hover:bg-gray-50 transition-colors">Cancel</button>
+          {isEditingTemplate && (
+            <button type="button" onClick={saveTemplate}
+              className="flex-1 bg-gray-900 text-white font-semibold py-3 rounded-lg hover:bg-gray-700 transition-colors duration-300">
+              Save Template
+            </button>
           )}
           <button type="button" onClick={() => setBuilderStep('confirmation')}
             className="flex-1 bg-white text-gray-900 font-semibold py-3 rounded-lg shadow-lg hover:bg-gray-50 transition-colors duration-300 border-2 border-gray-900 flex items-center justify-center gap-2">
-            Next, Confirmation Message
+            {isEditingTemplate ? 'Edit Confirmation' : 'Next, Confirmation Message'}
             <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
               <polyline points="9 18 15 12 9 6"/>
             </svg>
           </button>
         </div>
+
+        {pendingDeleteField && (
+          <DeleteConfirmPopup
+            itemName={pendingDeleteField.label}
+            onConfirm={() => { setCustomFields(p => p.filter((_, idx) => idx !== pendingDeleteField.idx)); setPendingDeleteField(null); }}
+            onCancel={() => setPendingDeleteField(null)}
+          />
+        )}
       </div>
     );
   }
@@ -1757,21 +2463,31 @@ function PublicFormBuilder({ event, displayName }: { event: PortalEvent; display
         />
       </div>
 
-      {/* Signature — read-only */}
+      {/* Signature */}
       <div>
         <label className="block text-xs font-semibold text-gray-400 uppercase tracking-wide mb-1">Signature</label>
-        <div className="px-4 py-2.5 bg-gray-50 border border-gray-100 rounded-lg text-sm text-gray-600">
-          {confirmationSignature || `Hosted by ${hostedBy || 'you'}`}
-        </div>
+        {isCustomMode ? (
+          <input
+            type="text"
+            value={confirmationSignature}
+            onChange={e => setConfirmationSignature(e.target.value)}
+            placeholder="e.g. Hosted by Jane"
+            className="w-full px-4 py-2.5 border rounded-lg text-sm focus:ring-2 focus:ring-[#42a746] focus:border-transparent"
+          />
+        ) : (
+          <div className="px-4 py-2.5 bg-gray-50 border border-gray-100 rounded-lg text-sm text-gray-600">
+            {confirmationSignature || `Hosted by ${hostedBy || 'you'}`}
+          </div>
+        )}
       </div>
 
       {/* Save */}
       <div className="flex gap-3 pt-2">
         <button type="button" onClick={() => setBuilderStep('fields')}
           className="flex-1 py-3 border rounded-lg text-sm hover:bg-gray-50 transition-colors">Back</button>
-        <button type="button" onClick={saveForm}
+        <button type="button" onClick={isEditingTemplate ? saveTemplate : saveForm}
           className="flex-1 bg-white text-gray-900 font-semibold py-3 rounded-lg shadow-lg hover:bg-gray-50 transition-colors duration-300 border-2 border-gray-900">
-          {saved ? 'Save Changes' : 'Create Form'}
+          {isEditingTemplate ? 'Save Template' : activeIdx !== null ? 'Save Changes' : 'Create Form'}
         </button>
       </div>
     </div>
@@ -1800,6 +2516,7 @@ function NewEventModal({ onClose, onSave, existingEvent, sharedCategories, share
     city: existingEvent?.city || '',
     state: existingEvent?.state || '',
     date: existingEvent?.date || '',
+    end_date: existingEvent?.end_date || '',
     recurring: 'none',
     recurInterval: 1,
     recurFreq: 'week',
@@ -1822,7 +2539,7 @@ function NewEventModal({ onClose, onSave, existingEvent, sharedCategories, share
   const availableTagsForForm = (() => {
     const base = form.category && tagsByCategory[form.category]
       ? tagsByCategory[form.category]
-      : Array.from(new Set([...STATIC_TAGS, ...sharedTags]));
+      : [...sharedTags];
     return Array.from(new Set([...base, ...customTags]));
   })();
 
@@ -1835,6 +2552,7 @@ function NewEventModal({ onClose, onSave, existingEvent, sharedCategories, share
       city: form.city,
       state: form.state,
       date: form.date,
+      end_date: form.end_date || undefined,
       recurring: form.recurring === 'custom'
         ? `Every ${form.recurInterval} ${form.recurFreq}${form.recurInterval !== 1 ? 's' : ''}`
         : form.recurring,
@@ -1987,8 +2705,8 @@ function NewEventModal({ onClose, onSave, existingEvent, sharedCategories, share
                 <label className="block text-sm font-medium mb-1">Date</label>
                 <DateRangePicker
                   startDate={form.date}
-                  endDate=""
-                  onChange={(start) => setForm(f => ({ ...f, date: start }))}
+                  endDate={form.end_date}
+                  onChange={(start, end) => setForm(f => ({ ...f, date: start, end_date: end }))}
                 />
               </div>
               <div className="flex-1">

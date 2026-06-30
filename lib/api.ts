@@ -13,6 +13,7 @@ export interface User {
   zip_code?: string;
   birthday?: string;
   collections?: Array<{ name: string; color: string }>;
+  avatar_color?: string;
 }
 
 export interface Save {
@@ -51,10 +52,24 @@ export interface PortalEvent {
   city: string;
   state?: string;
   date: string;
+  end_date?: string;
   recurring: string;
   category?: string;
   tags?: string[];
   created_at: string;
+}
+
+export interface RsvpFormConfig {
+  formName: string;
+  description?: string;
+  hostedBy: string;
+  nameFieldLabel: string;
+  submitButtonText?: string;
+  confirmationHeader: string;
+  confirmationSubheader: string;
+  confirmationSignature: string;
+  fields: { id: string; label: string; required: boolean; type?: string; options?: string[] }[];
+  createdAt: string;
 }
 
 class LokeetAPI {
@@ -242,7 +257,17 @@ class LokeetAPI {
       body: JSON.stringify(updates)
     });
 
-    return await res.json();
+    const data = await res.json();
+
+    if (res.ok) {
+      // Keep local user object in sync so getCurrentUser() reflects the update immediately
+      const current = this.getCurrentUser();
+      if (current) {
+        this.store().setItem('lokeet_user', JSON.stringify({ ...current, ...updates }));
+      }
+    }
+
+    return res.ok ? data : { success: false, error: data.detail || 'Failed to update profile' };
   }
 
   async checkUsernameAvailability(username: string): Promise<boolean> {
@@ -378,6 +403,49 @@ class LokeetAPI {
       const data = await res.json();
       return data.events || [];
     } catch { return []; }
+  }
+
+  async savePortalForm(slug: string, config: RsvpFormConfig): Promise<{ success: boolean }> {
+    try {
+      const res = await this.authedFetch(`${API_BASE}/portal/forms/${encodeURIComponent(slug)}`, {
+        method: 'PUT',
+        body: JSON.stringify({ config }),
+      });
+      if (!res.ok) return { success: false };
+      return await res.json();
+    } catch { return { success: false }; }
+  }
+
+  async getPortalFormResponses(slug: string): Promise<Record<string, string>[]> {
+    try {
+      const res = await this.authedFetch(`${API_BASE}/portal/forms/${encodeURIComponent(slug)}/responses`);
+      if (!res.ok) return [];
+      const data = await res.json();
+      return data.responses || [];
+    } catch { return []; }
+  }
+
+  async getPublicPortalForm(username: string, slug: string): Promise<RsvpFormConfig | null> {
+    try {
+      const base = API_BASE.replace('/v1', '');
+      const res = await fetch(`${base}/public/forms/${username}/${encodeURIComponent(slug)}`);
+      if (!res.ok) return null;
+      const data = await res.json();
+      return data.config || null;
+    } catch { return null; }
+  }
+
+  async submitPortalFormResponse(username: string, slug: string, values: Record<string, string>): Promise<{ success: boolean }> {
+    try {
+      const base = API_BASE.replace('/v1', '');
+      const res = await fetch(`${base}/public/forms/${username}/${encodeURIComponent(slug)}/respond`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ values }),
+      });
+      if (!res.ok) return { success: false };
+      return await res.json();
+    } catch { return { success: false }; }
   }
 
   // Helper methods

@@ -38,12 +38,10 @@ export default function Home() {
         </section>
       </main>
 
-      {/* Footer */}
-      <footer className="border-t border-black/10 py-12">
-        <div className="container mx-auto px-4 text-center">
-          <p className="text-sm opacity-70">Made with ❤️ for Locals</p>
-        </div>
+      <footer className="border-t border-black/10 py-8 text-center">
+        <p className="text-sm opacity-70">Made with ❤️ for Locals</p>
       </footer>
+
     </div>
   );
 }

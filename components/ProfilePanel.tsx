@@ -89,10 +89,11 @@ function GradientPicker({ color, onChange }: { color: string; onChange: (hex: st
   );
 }
 
-function ProfileEditForm({ profile, onSave, onCancel }: {
+function ProfileEditForm({ profile, onSave, onCancel, onFinishSetup }: {
   profile: User;
   onSave: (updates: Partial<User>) => Promise<void>;
   onCancel: () => void;
+  onFinishSetup?: () => void;
 }) {
   const [formData, setFormData] = useState({
     display_name: profile.display_name || '',
@@ -171,9 +172,10 @@ function ProfileEditForm({ profile, onSave, onCancel }: {
       </div>
       {saveError && <div className="bg-red-50 text-red-600 px-4 py-3 rounded-lg text-sm">{saveError}</div>}
       <div className="flex gap-3 pt-2">
-        <button type="button" onClick={onCancel}
+        <button type="button"
+          onClick={!profile.display_name && onFinishSetup ? onFinishSetup : onCancel}
           className="flex-1 py-3 border rounded-lg text-sm hover:bg-gray-50 transition-colors">
-          Cancel
+          {!profile.display_name && onFinishSetup ? 'Finish Set Up' : 'Cancel'}
         </button>
         <button type="submit" disabled={!usernameAvailable || saving}
           className="flex-1 bg-white text-gray-900 font-semibold py-3 rounded-lg shadow-lg hover:bg-gray-50 transition-colors duration-300 border-2 border-gray-900 disabled:opacity-50">
@@ -184,27 +186,35 @@ function ProfileEditForm({ profile, onSave, onCancel }: {
   );
 }
 
-export default function ProfilePanel({ user, onClose, onLogout, onProfileUpdate }: {
+export default function ProfilePanel({ user, onClose, onLogout, onProfileUpdate, onFinishSetup }: {
   user: User | null;
   onClose: () => void;
   onLogout: () => void;
   onProfileUpdate: (u: User) => void;
+  onFinishSetup?: () => void;
 }) {
   const [isEditingProfile, setIsEditingProfile] = useState(false);
   const [showColorPicker, setShowColorPicker] = useState(false);
   const [showHexInput, setShowHexInput] = useState(false);
   const [showGradientPicker, setShowGradientPicker] = useState(false);
   const [avatarColor, setAvatarColor] = useState('#000000');
+  const [profileLinkCopied, setProfileLinkCopied] = useState(false);
 
   useEffect(() => {
     if (!user?.id) return;
     const stored = localStorage.getItem(`lokeet_avatar_color_${user.id}`);
-    if (stored) setAvatarColor(stored);
-  }, [user?.id]);
+    if (stored) {
+      setAvatarColor(stored);
+    } else if (user.avatar_color) {
+      setAvatarColor(user.avatar_color);
+      localStorage.setItem(`lokeet_avatar_color_${user.id}`, user.avatar_color);
+    }
+  }, [user?.id, user?.avatar_color]);
 
   function saveColor(hex: string) {
     setAvatarColor(hex);
     if (user?.id) localStorage.setItem(`lokeet_avatar_color_${user.id}`, hex);
+    api.updateProfile({ avatar_color: hex });
   }
 
   function handleClose() {
@@ -290,10 +300,37 @@ export default function ProfilePanel({ user, onClose, onLogout, onProfileUpdate 
                 </div>
               )}
               <p className="font-bold text-gray-900">{user?.display_name || user?.email}</p>
-              {user?.username
-                ? <p className="text-sm text-gray-500">@{user.username}</p>
-                : <p className="text-xs text-amber-600">No username set</p>
-              }
+              {user?.username ? (
+                <div className="flex items-center gap-2 mt-0.5">
+                  <p className="text-sm text-gray-500">@{user.username}</p>
+                  <button
+                    onClick={() => {
+                      navigator.clipboard.writeText(`https://lokeet.io/${user.username}`);
+                      setProfileLinkCopied(true);
+                      setTimeout(() => setProfileLinkCopied(false), 2000);
+                    }}
+                    title="Copy profile link"
+                    className="text-gray-400 hover:text-gray-700 transition-colors flex-shrink-0"
+                  >
+                    {profileLinkCopied ? (
+                      <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+                    ) : (
+                      <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                    )}
+                  </button>
+                  <a
+                    href={`https://lokeet.io/${user.username}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="View public profile"
+                    className="text-gray-400 hover:text-gray-700 transition-colors flex-shrink-0"
+                  >
+                    <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+                  </a>
+                </div>
+              ) : (
+                <p className="text-xs text-amber-600">No username set</p>
+              )}
             </div>
           </div>
 
@@ -316,6 +353,7 @@ export default function ProfilePanel({ user, onClose, onLogout, onProfileUpdate 
                 setShowHexInput(false);
                 setShowGradientPicker(false);
               }}
+              onFinishSetup={onFinishSetup}
             />
           ) : (
             <>
@@ -335,6 +373,12 @@ export default function ProfilePanel({ user, onClose, onLogout, onProfileUpdate 
                   </div>
                 ))}
               </div>
+              {!user?.display_name && onFinishSetup && (
+                <button onClick={onFinishSetup}
+                  className="w-full bg-gray-900 text-white font-semibold py-3 rounded-lg shadow-lg hover:bg-gray-700 transition-colors duration-300 mb-3">
+                  Finish Set Up
+                </button>
+              )}
               <button onClick={() => setIsEditingProfile(true)}
                 className="w-full bg-white text-gray-900 font-semibold py-3 rounded-lg shadow-lg hover:bg-gray-50 transition-colors duration-300 border-2 border-gray-900">
                 Edit Profile

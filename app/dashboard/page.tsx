@@ -2,12 +2,60 @@
 
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
-import { api, Save, User } from '@/lib/api';
+import { api, Save, User, PortalEvent } from '@/lib/api';
 import Link from 'next/link';
-import { Pencil, Calendar } from 'lucide-react';
+import { Pencil, Calendar, Mail } from 'lucide-react';
 import { RadarAddressInput } from '@/components/ui/radar-address-input';
+import { MapView } from '@/components/ui/map-view';
 import { DateRangePicker } from '@/components/ui/date-range-picker';
 import ProfilePanel from '@/components/ProfilePanel';
+import { InvitePanel } from '@/components/InvitePanel';
+
+function formatDateRange(start: string, end?: string): string | null {
+  if (!start) return null;
+  const fmt = (s: string) => {
+    const d = new Date(s + 'T12:00:00');
+    return isNaN(d.getTime()) ? null : d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+  };
+  if (!end || end === start) return fmt(start);
+  const s = fmt(start);
+  const e = new Date(end + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return s && e ? `${s} – ${e}` : fmt(start);
+}
+
+function recurringLabel(r: string, dateStr: string): string {
+  if (!r || r === 'none') return '';
+  if (r === 'daily') return 'Daily';
+  if (r === 'weekly') {
+    const day = dateStr ? new Date(dateStr + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'long' }) : 'same day';
+    return `Weekly on ${day}`;
+  }
+  if (r === 'monthly') return 'Monthly';
+  if (r === 'annually') return 'Annually';
+  if (r === 'weekdays') return 'Every weekday';
+  return r;
+}
+
+interface EventFormData {
+  name: string;
+  address: string;
+  city: string;
+  state?: string;
+  date: string;
+  end_date: string;
+  recurring: 'none' | 'daily' | 'weekly' | 'monthly' | 'annually' | 'weekdays' | 'custom';
+  recurInterval: number;
+  recurFreq: 'day' | 'week' | 'month' | 'year';
+  category: string;
+  tags: string[];
+}
+
+const CATEGORY_TAGS: Record<string, string[]> = {
+  'Markets':    ['Artisan', 'Vintage', 'Food', 'Flea Market', 'Outdoor', 'Indoor', 'Free', 'Pop-Up'],
+  'Networking': ['Professional', 'Industry', 'Casual', 'Speed Networking', 'Happy Hour'],
+  'Meet Ups':   ['Social', 'Hobby', 'Community', 'Free', 'RSVP Required', 'Adults Only'],
+  'Workshops':  ['Educational', 'Hands-On', 'Virtual', 'Beginner', 'Advanced', 'Creative'],
+};
 
 export default function Dashboard() {
   const router = useRouter();
@@ -39,6 +87,7 @@ export default function Dashboard() {
   const sortMenuRef = useRef<HTMLDivElement>(null);
   const navMenuRef = useRef<HTMLDivElement>(null);
   const editFiltersWrapRef = useRef<HTMLDivElement>(null);
+  const newMenuRef = useRef<HTMLDivElement>(null);
   const [dateMenuTop, setDateMenuTop] = useState(0);
   const [sortMenuTop, setSortMenuTop] = useState(0);
   const [editFiltersTop, setEditFiltersTop] = useState(0);
@@ -48,11 +97,14 @@ export default function Dashboard() {
       if (dateMenuRef.current && !dateMenuRef.current.contains(e.target as Node)) setShowDateMenu(false);
       if (sortMenuRef.current && !sortMenuRef.current.contains(e.target as Node)) setShowSortMenu(false);
       if (navMenuRef.current && !navMenuRef.current.contains(e.target as Node)) setShowNavMenu(false);
+      if (newMenuRef.current && !newMenuRef.current.contains(e.target as Node)) setShowNewMenu(false);
     }
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
   }, []);
   const [showProfilePanel, setShowProfilePanel] = useState(false);
+  const [shareCategoryResult, setShareCategoryResult] = useState<{ category: string; url: string } | null>(null);
+  const [shareCopied, setShareCopied] = useState(false);
   const [activeQuickDate, setActiveQuickDate] = useState('all');
 
   const applyQuickDate = (value: string) => {
@@ -104,6 +156,14 @@ export default function Dashboard() {
   const [showTagInput, setShowTagInput] = useState(false);
   const [newTagInput, setNewTagInput] = useState('');
   const [showNewSaveModal, setShowNewSaveModal] = useState(false);
+  const [showNewEventModal, setShowNewEventModal] = useState(false);
+  const [portalEvents, setPortalEvents] = useState<PortalEvent[]>([]);
+  const [invitingEvent, setInvitingEvent] = useState<PortalEvent | null>(null);
+  const [editingPortalEvent, setEditingPortalEvent] = useState<PortalEvent | null>(null);
+  const [pendingDeletePortalEvent, setPendingDeletePortalEvent] = useState<{ id: string; name: string } | null>(null);
+  const [showNewMenu, setShowNewMenu] = useState(false);
+  const [showShareModal, setShowShareModal] = useState(false);
+  const [shareDefaultView, setShareDefaultView] = useState<'list' | 'calendar' | 'map'>('list');
   const [editingSave, setEditingSave] = useState<Save | null>(null);
   const [expandedSaves, setExpandedSaves] = useState<Set<string>>(new Set());
   const [showEditFilters, setShowEditFilters] = useState(false);
@@ -166,6 +226,14 @@ export default function Dashboard() {
       } catch {}
     }
     await loadSaves();
+    const evts = await api.getPortalEvents();
+    if (evts.length > 0) setPortalEvents(evts);
+    else if (u?.id) {
+      try {
+        const stored = localStorage.getItem(`lokeet_portal_events_${u.id}`);
+        if (stored) setPortalEvents(JSON.parse(stored));
+      } catch {}
+    }
     setLoading(false);
   }, [router, loadSaves]);
 
@@ -235,41 +303,20 @@ export default function Dashboard() {
 
     const result = await api.shareCategory(category, itemsToShare);
     if (result.success) {
-      alert(`Share link created: ${result.share_url}`);
-      navigator.clipboard.writeText(result.share_url);
+      setShareCategoryResult({ category, url: result.share_url });
     }
   }
 
-  const STATIC_CATEGORIES = ['Activities', 'Events', 'Food & Drink'];
-
-  const CATEGORY_TAGS: Record<string, string[]> = {
-    'Activities':             ['Nature', 'Outdoors', 'Sports', 'Workouts'],
-    'Events':                 ['Free Events', 'Ticketed Events', 'Event Spaces', 'Meet Ups', 'Trivia'],
-    'Self Care':              ['Estheticians', 'Salons', 'Massage', 'Tattoos', 'Wellness'],
-    'Date Nights & Nightlife':['DJs', 'Nightlife'],
-    'Food & Drink':           ['Cafes', 'Coffee', 'Tea', 'Casual Eats', 'Quick Bites', 'Restaurants', 'Dive Bars', 'Grocery', 'Catering'],
-    'Lifestyle':              ['Guides', 'For Kids', 'Pet Friendly'],
-    'Shopping':               ['Apparel', 'Jewelry', 'Markets', 'Souvenirs'],
-  };
-
-  const STATIC_TAGS = ['Free Events', 'Ticketed Events', 'Restaurants', 'Cafes'];
-
   const dynamicEventTypes = saves.map(s => s.event_type).filter(Boolean) as string[];
-  const eventTypes = Array.from(new Set([...STATIC_CATEGORIES, ...dynamicEventTypes, ...customCategories])).sort();
+  const eventTypes = Array.from(new Set([...dynamicEventTypes, ...customCategories])).sort();
 
   const saveTags = Array.from(new Set(saves.flatMap(s => s.tags || [])));
-  const availableTags = (() => {
-    const base = eventTypeFilter !== 'all' && CATEGORY_TAGS[eventTypeFilter]
-      ? CATEGORY_TAGS[eventTypeFilter]
-      : Array.from(new Set([...STATIC_TAGS, ...saveTags]));
-    return Array.from(new Set([...base, ...customTags]));
-  })();
+  const availableTags = Array.from(new Set([...saveTags, ...customTags]));
 
-  const DEFAULT_CITIES = ['St. Pete, FL', 'Tampa, FL'];
   const saveCities = Array.from(new Set(
     saves.map(s => s.city ? `${s.city}${s.state ? `, ${s.state}` : ''}` : null).filter(Boolean)
   )) as string[];
-  const allCities = Array.from(new Set([...DEFAULT_CITIES, ...saveCities, ...customCities]));
+  const allCities = Array.from(new Set([...saveCities, ...customCities]));
 
   // Managed display order — respects user reordering from Edit Filters, falls back to computed
   const displayCities = managedCityOrder.length > 0 ? managedCityOrder.filter(c => allCities.includes(c)) : allCities;
@@ -307,6 +354,16 @@ export default function Dashboard() {
     if (dateFilter === 'past') return allDates.some(d => d < now);
     return true;
   };
+
+  async function persistPortalEvents(evts: PortalEvent[]) {
+    setPortalEvents(evts);
+    if (user?.id) localStorage.setItem(`lokeet_portal_events_${user.id}`, JSON.stringify(evts));
+    await api.savePortalEvents(evts);
+  }
+
+  function handleDeletePortalEvent(id: string) {
+    persistPortalEvents(portalEvents.filter(e => e.id !== id));
+  }
 
   function persistCustomFields(fields: CustomField[]) {
     setCustomFields(fields);
@@ -516,74 +573,73 @@ export default function Dashboard() {
         </div>
       </header>
 
-      {/* Main Content */}
-      <main className="container mx-auto px-4 py-8">
-        {/* Stats & Actions */}
-        <div className="bg-white rounded-lg shadow p-6 mb-6">
-          {saves.length === 0 && (
-            <style>{`
-              @keyframes border-pulse {
-                0%, 100% { border-color: #111827; }
-                50% { border-color: #42a746; }
-              }
-              .new-save-pulse { animation: border-pulse 1.8s ease-in-out infinite; }
-            `}</style>
-          )}
-
-          {/* Filters */}
+      {/* Filter strip — immediately under header */}
+      <div className="bg-white border-b border-black/5">
+        <style>{`
+          .filter-scroll::-webkit-scrollbar { display: none; }
+          .filter-scroll { -ms-overflow-style: none; scrollbar-width: none; }
+        `}</style>
+        {saves.length === 0 && (
+          <style>{`
+            @keyframes border-pulse {
+              0%, 100% { border-color: #111827; }
+              50% { border-color: #42a746; }
+            }
+            .new-save-pulse { animation: border-pulse 1.8s ease-in-out infinite; }
+          `}</style>
+        )}
+        <div className="container mx-auto px-4 py-2">
           <div className="flex flex-col gap-2">
-            {/* Row 1: dropdowns — never moves */}
-            <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:gap-3">
-              <div className="flex gap-2 sm:contents">
-              <DeletableSelect
-                value={cityFilter}
-                onChange={setCityFilter}
-                defaultLabel="All Cities"
-                options={displayCities.map(c => ({ value: c, label: c, deletable: customCities.includes(c) }))}
-                onDelete={(c) => { setCustomCities(p => p.filter(x => x !== c)); if (cityFilter === c) setCityFilter('all'); }}
-                addNewLabel="+ Add new city…"
-                onAddNew={() => { setShowCityInput(true); setShowCategoryInput(false); setShowTagInput(false); setShowCustomFieldInput(null); }}
-                className="flex-1 sm:flex-none"
-              />
-              <DeletableSelect
-                value={eventTypeFilter}
-                onChange={(v) => { setEventTypeFilter(v); setTagFilter('all'); }}
-                defaultLabel="All Categories"
-                options={displayCategories.map(t => ({ value: t, label: t, deletable: customCategories.includes(t) }))}
-                onDelete={handleDeleteCategory}
-                deleteWarning={getCategoryDeleteWarning}
-                addNewLabel="+ Add new category…"
-                onAddNew={() => { setShowCategoryInput(true); setShowCityInput(false); setShowTagInput(false); setShowCustomFieldInput(null); }}
-                className="flex-1 sm:flex-none"
-              />
-              <DeletableSelect
-                value={tagFilter}
-                onChange={setTagFilter}
-                defaultLabel="All Tags"
-                options={displayTags.map(t => ({ value: t, label: t, deletable: customTags.includes(t) }))}
-                onDelete={(t) => { setCustomTags(p => p.filter(x => x !== t)); if (tagFilter === t) setTagFilter('all'); }}
-                addNewLabel="+ Add new tag…"
-                onAddNew={() => { setShowTagInput(true); setShowCityInput(false); setShowCategoryInput(false); setShowCustomFieldInput(null); }}
-                className="flex-1 sm:flex-none"
-              />
+            {/* Pill filter row */}
+            <div className="flex flex-wrap gap-2 items-center">
+              <span className="text-xs text-gray-400 flex-shrink-0">Showing:</span>
 
-              {/* Custom field filters */}
-              {customFields.map(field => {
-                const savedVals = Object.values(saveCustomData).map(d => d[field.name]).filter(Boolean);
-                const opts = Array.from(new Set([...(field.options || []), ...savedVals]));
-                return (
-                  <DeletableSelect key={field.id}
-                    value={customFieldFilters[field.name] || 'all'}
-                    onChange={(v) => setCustomFieldFilters(prev => ({ ...prev, [field.name]: v }))}
-                    defaultLabel={`All ${field.name}`}
-                    options={opts.map(v => ({ value: v, label: v }))}
-                    addNewLabel={`+ Add new ${field.name.toLowerCase()}…`}
-                    onAddNew={() => { setShowCustomFieldInput(field.id); setNewCustomFieldVal(''); setShowCityInput(false); setShowCategoryInput(false); setShowTagInput(false); }}
+                  <DeletableSelect
+                    value={cityFilter}
+                    onChange={setCityFilter}
+                    defaultLabel="All Cities"
+                    options={displayCities.map(c => ({ value: c, label: c, deletable: customCities.includes(c) }))}
+                    onDelete={(c) => { setCustomCities(p => p.filter(x => x !== c)); if (cityFilter === c) setCityFilter('all'); }}
+                    addNewLabel="+ Add new city…"
+                    onAddNew={() => { setShowCityInput(true); setShowCategoryInput(false); setShowTagInput(false); setShowCustomFieldInput(null); }}
                   />
-                );
-              })}
-              </div>
-            <div className="flex gap-3 items-center sm:contents">
+                  <DeletableSelect
+                    value={eventTypeFilter}
+                    onChange={(v) => { setEventTypeFilter(v); setTagFilter('all'); }}
+                    defaultLabel="All Categories"
+                    options={displayCategories.map(t => ({ value: t, label: t, deletable: customCategories.includes(t) }))}
+                    onDelete={handleDeleteCategory}
+                    deleteWarning={getCategoryDeleteWarning}
+                    addNewLabel="+ Add new category…"
+                    onAddNew={() => { setShowCategoryInput(true); setShowCityInput(false); setShowTagInput(false); setShowCustomFieldInput(null); }}
+                  />
+                  <DeletableSelect
+                    value={tagFilter}
+                    onChange={setTagFilter}
+                    defaultLabel="All Tags"
+                    options={displayTags.map(t => ({ value: t, label: t, deletable: customTags.includes(t) }))}
+                    onDelete={(t) => { setCustomTags(p => p.filter(x => x !== t)); if (tagFilter === t) setTagFilter('all'); }}
+                    addNewLabel="+ Add new tag…"
+                    onAddNew={() => { setShowTagInput(true); setShowCityInput(false); setShowCategoryInput(false); setShowCustomFieldInput(null); }}
+                  />
+
+                  {/* Custom field filters */}
+                  {customFields.map(field => {
+                    const savedVals = Object.values(saveCustomData).map(d => d[field.name]).filter(Boolean);
+                    const opts = Array.from(new Set([...(field.options || []), ...savedVals]));
+                    return (
+                      <DeletableSelect key={field.id}
+                        value={customFieldFilters[field.name] || 'all'}
+                        onChange={(v) => setCustomFieldFilters(prev => ({ ...prev, [field.name]: v }))}
+                        defaultLabel={`All ${field.name}`}
+                        options={opts.map(v => ({ value: v, label: v }))}
+                        addNewLabel={`+ Add new ${field.name.toLowerCase()}…`}
+                        onAddNew={() => { setShowCustomFieldInput(field.id); setNewCustomFieldVal(''); setShowCityInput(false); setShowCategoryInput(false); setShowTagInput(false); }}
+                      />
+                    );
+                  })}
+
+            <div className="flex gap-2 items-center ml-auto flex-shrink-0">
             {/* Calendar / date popup */}
             <div ref={dateMenuRef} className="relative">
               <button
@@ -717,48 +773,78 @@ export default function Dashboard() {
               )}
             </div>
 
-            {/* New Save button — inline with filters */}
+            {/* Share button */}
             <button
-              onClick={() => setShowNewSaveModal(true)}
-              className={`ml-auto flex-shrink-0 bg-white text-gray-900 font-semibold px-5 py-2 rounded-full hover:bg-gray-50 transition-colors duration-300 border-2 border-gray-900 text-sm${saves.length === 0 ? ' new-save-pulse' : ''}`}
+              type="button"
+              onClick={() => setShowShareModal(true)}
+              className="p-2 border rounded-lg hover:bg-gray-50 transition-colors"
+              title="Share"
             >
-              + New Save
+              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <polyline points="8,12 4,12 4,20 20,20 20,12 16,12"/>
+                <line x1="12" y1="15" x2="12" y2="4"/>
+                <polyline points="8.5,8 12,4 15.5,8"/>
+              </svg>
             </button>
+
+            {/* + New dropdown */}
+            <div ref={newMenuRef} className="relative flex-shrink-0">
+              <button
+                onClick={() => setShowNewMenu(p => !p)}
+                className={`bg-white text-gray-900 font-semibold px-4 py-1.5 rounded-full hover:bg-gray-50 transition-colors duration-300 border-2 border-gray-900 text-xs${saves.length === 0 ? ' new-save-pulse' : ''}`}
+              >
+                + New
+              </button>
+              {showNewMenu && (
+                <div className="absolute right-0 top-full mt-1 bg-white border border-gray-200 rounded-xl shadow-lg z-30 overflow-hidden min-w-[140px]">
+                  <button type="button"
+                    onClick={() => { setShowNewSaveModal(true); setShowNewMenu(false); }}
+                    className="w-full px-4 py-2.5 text-left text-sm hover:bg-gray-50 transition-colors">
+                    New Save
+                  </button>
+                  <button type="button"
+                    onClick={() => { setShowNewEventModal(true); setShowNewMenu(false); }}
+                    className="w-full px-4 py-2.5 text-left text-sm hover:bg-gray-50 transition-colors border-t border-gray-100">
+                    New Event
+                  </button>
+                </div>
+              )}
             </div>
-            </div>{/* end Row 1 */}
+            </div>
+            </div>{/* end pill row */}
 
             {/* Row 2: add-new inputs — appears below without shifting Row 1 */}
             {showCityInput && (
-              <div className="flex gap-2">
+              <div className="flex gap-2 flex-wrap">
                 <input type="text" value={newCityInput} onChange={(e) => setNewCityInput(e.target.value)}
                   placeholder="City, State (e.g. Orlando, FL)" autoFocus
-                  className="px-3 py-1.5 border rounded-lg text-sm focus:ring-2 focus:ring-[#42a746] focus:border-transparent" />
+                  className="flex-1 min-w-0 px-3 py-1.5 border rounded-lg text-sm focus:ring-2 focus:ring-[#42a746] focus:border-transparent" />
                 <button type="button" onClick={() => { const v = newCityInput.trim(); if (v) { setCustomCities(p => [...p, v]); setCityFilter(v); setNewCityInput(''); } setShowCityInput(false); }}
-                  className="px-3 py-1.5 border-2 border-gray-900 rounded-lg text-sm font-semibold hover:bg-gray-50">Add</button>
+                  className="px-3 py-1.5 border-2 border-gray-900 rounded-lg text-sm font-semibold hover:bg-gray-50 flex-shrink-0">Add</button>
                 <button type="button" onClick={() => { setShowCityInput(false); setNewCityInput(''); }}
-                  className="px-3 py-1.5 text-sm text-gray-400 hover:text-gray-600">Cancel</button>
+                  className="px-3 py-1.5 text-sm text-gray-400 hover:text-gray-600 flex-shrink-0">Cancel</button>
               </div>
             )}
             {showCategoryInput && (
-              <div className="flex gap-2">
+              <div className="flex gap-2 flex-wrap">
                 <input type="text" value={newCategoryInput} onChange={(e) => setNewCategoryInput(e.target.value)}
                   placeholder="e.g. Pets" autoFocus
-                  className="px-3 py-1.5 border rounded-lg text-sm focus:ring-2 focus:ring-[#42a746] focus:border-transparent" />
+                  className="flex-1 min-w-0 px-3 py-1.5 border rounded-lg text-sm focus:ring-2 focus:ring-[#42a746] focus:border-transparent" />
                 <button type="button" onClick={() => { const v = newCategoryInput.trim(); if (v) { setCustomCategories(p => [...p, v]); setEventTypeFilter(v); setTagFilter('all'); setNewCategoryInput(''); } setShowCategoryInput(false); }}
-                  className="px-3 py-1.5 border-2 border-gray-900 rounded-lg text-sm font-semibold hover:bg-gray-50">Add</button>
+                  className="px-3 py-1.5 border-2 border-gray-900 rounded-lg text-sm font-semibold hover:bg-gray-50 flex-shrink-0">Add</button>
                 <button type="button" onClick={() => { setShowCategoryInput(false); setNewCategoryInput(''); }}
-                  className="px-3 py-1.5 text-sm text-gray-400 hover:text-gray-600">Cancel</button>
+                  className="px-3 py-1.5 text-sm text-gray-400 hover:text-gray-600 flex-shrink-0">Cancel</button>
               </div>
             )}
             {showTagInput && (
-              <div className="flex gap-2">
+              <div className="flex gap-2 flex-wrap">
                 <input type="text" value={newTagInput} onChange={(e) => setNewTagInput(e.target.value)}
                   placeholder="e.g. Rooftop" autoFocus
-                  className="px-3 py-1.5 border rounded-lg text-sm focus:ring-2 focus:ring-[#42a746] focus:border-transparent" />
+                  className="flex-1 min-w-0 px-3 py-1.5 border rounded-lg text-sm focus:ring-2 focus:ring-[#42a746] focus:border-transparent" />
                 <button type="button" onClick={() => { const v = newTagInput.trim(); if (v) { setCustomTags(p => [...p, v]); setTagFilter(v); setNewTagInput(''); } setShowTagInput(false); }}
-                  className="px-3 py-1.5 border-2 border-gray-900 rounded-lg text-sm font-semibold hover:bg-gray-50">Add</button>
+                  className="px-3 py-1.5 border-2 border-gray-900 rounded-lg text-sm font-semibold hover:bg-gray-50 flex-shrink-0">Add</button>
                 <button type="button" onClick={() => { setShowTagInput(false); setNewTagInput(''); }}
-                  className="px-3 py-1.5 text-sm text-gray-400 hover:text-gray-600">Cancel</button>
+                  className="px-3 py-1.5 text-sm text-gray-400 hover:text-gray-600 flex-shrink-0">Cancel</button>
               </div>
             )}
             {showCustomFieldInput && (() => {
@@ -782,7 +868,10 @@ export default function Dashboard() {
             })()}
           </div>{/* end Filters flex-col */}
         </div>
+      </div>{/* end filter strip */}
 
+      {/* Main Content */}
+      <main className="container mx-auto px-4 py-8">
         {/* Top [type] Preview */}
         {(() => {
           const typeOptions = [
@@ -943,8 +1032,8 @@ export default function Dashboard() {
         {/* Saves List */}
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-baseline gap-3">
-            <h2 className="text-xl font-bold">All Saves</h2>
-            <span className="text-sm text-gray-500">{saves.length} saves</span>
+            <h2 className="text-xl font-bold">View All</h2>
+            <span className="text-sm text-gray-500">{saves.length + portalEvents.length} items</span>
           </div>
           <div className="flex items-center gap-1">
             <button type="button" title="List view" onClick={() => setSavesView('list')} className={`p-1.5 rounded transition-colors ${savesView === 'list' ? 'text-gray-900 bg-gray-100' : 'text-gray-400 hover:text-gray-700'}`}>
@@ -1004,21 +1093,89 @@ export default function Dashboard() {
         })()}
 
         {savesView === 'map' && (
-          <div className="bg-white rounded-lg shadow p-12 text-center mb-4">
-            <svg className="mx-auto mb-3 text-gray-300" width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-              <polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/>
-            </svg>
-            <p className="text-gray-400 text-sm">Map view coming soon</p>
+          <div className="mb-4">
+            <MapView
+              pins={[
+                ...sortedSaves.map(s => ({
+                  lat: s.latitude,
+                  lng: s.longitude,
+                  address: s.address,
+                  city: s.city,
+                  state: s.state,
+                  title: s.venue_name || s.event_name || 'Saved spot',
+                  subtitle: s.address || s.city,
+                })),
+                ...portalEvents.map(evt => ({
+                  address: evt.address,
+                  city: evt.city,
+                  state: evt.state,
+                  title: evt.name || 'Event',
+                  subtitle: [evt.address, evt.city].filter(Boolean).join(', '),
+                })),
+              ]}
+            />
           </div>
         )}
 
         {savesView === 'list' && (<div className="space-y-4">
-          {sortedSaves.length === 0 ? (
+
+          {/* Portal event cards */}
+          {portalEvents.map(evt => (
+            <div key={evt.id} className="bg-white rounded-lg shadow p-6">
+              <div className="flex items-start justify-between gap-4">
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-start gap-2 mb-1">
+                    <h3 className="text-lg font-semibold">{evt.name || 'Untitled'}</h3>
+                    {evt.category && <span className="flex-shrink-0 mt-1 px-2 py-0.5 rounded-full text-xs border border-gray-200 text-gray-500">{evt.category}</span>}
+                  </div>
+                  {evt.date && (
+                    <div className="flex items-center gap-1 text-sm text-[#42a746] font-medium mb-2">
+                      <Calendar className="w-4 h-4" />
+                      <span>{formatDateRange(evt.date, evt.end_date)}</span>
+                      {evt.recurring && evt.recurring !== 'none' && (
+                        <span className="text-gray-400 font-normal ml-1">· {recurringLabel(evt.recurring, evt.date)}</span>
+                      )}
+                    </div>
+                  )}
+                  {evt.address && <p className="text-sm text-gray-600 mb-1">{evt.address}</p>}
+                  {evt.city && <p className="text-xs text-gray-400 mb-2">{evt.city}{evt.state ? `, ${evt.state}` : ''}</p>}
+                  {(evt.tags || []).length > 0 && (
+                    <div className="flex flex-wrap gap-1.5">
+                      {(evt.tags || []).map(tag => (
+                        <span key={tag} className="px-2 py-0.5 rounded-full text-xs bg-gray-100 text-gray-600 border border-gray-200">{tag}</span>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <div className="flex items-center gap-2 flex-shrink-0">
+                  <button onClick={() => setInvitingEvent(evt)} className="text-gray-400 hover:text-gray-700 transition" title="Invite people">
+                    <Mail className="w-4 h-4" />
+                  </button>
+                  <button onClick={() => setEditingPortalEvent(evt)} className="text-gray-400 hover:text-gray-700 transition" title="Edit event">
+                    <Pencil className="w-4 h-4" />
+                  </button>
+                  <button onClick={() => {
+                    if (localStorage.getItem('lokeet_skip_delete_confirm') === 'true') {
+                      handleDeletePortalEvent(evt.id);
+                    } else {
+                      setPendingDeletePortalEvent({ id: evt.id, name: evt.name || 'Untitled' });
+                    }
+                  }} className="text-red-500 hover:text-red-700 transition" title="Delete event">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                      <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+                    </svg>
+                  </button>
+                </div>
+              </div>
+            </div>
+          ))}
+
+          {sortedSaves.length === 0 && portalEvents.length === 0 ? (
             <div className="bg-white rounded-lg shadow p-12 text-center">
               <p className="text-xl text-gray-500 mb-4">No saves yet</p>
-              <p className="text-gray-400">Add a New Save to start sharing!</p>
+              <p className="text-gray-400 mb-2">Click &ldquo;+ New&rdquo; to add your first save or event.</p>
               <p className="text-gray-400">
-                Install our{' '}
+                OR Install our{' '}
                 <a
                   href="https://chromewebstore.google.com/detail/dekngoiefdiboafldkkefkpiddndnfjo?utm_source=item-share-cb"
                   target="_blank"
@@ -1027,10 +1184,10 @@ export default function Dashboard() {
                 >
                   chrome extension
                 </a>
-                {' '}to save directly from Instagram or TikTok
+                {' '}to save directly from Instagram or TikTok from your browser
               </p>
             </div>
-          ) : (
+          ) : sortedSaves.length > 0 ? (
             sortedSaves.map(save => {
               const isExpanded = expandedSaves.has(save.id);
               const toggleExpand = () => setExpandedSaves(prev => {
@@ -1122,12 +1279,13 @@ export default function Dashboard() {
                         </div>
                       )}
 
-                      {/* Author · platform · date */}
-                      <div className="flex items-center gap-4 text-sm text-gray-500 mb-3">
-                        {save.author && <span>by @{save.author}</span>}
-                        {save.author && <span>{save.platform}</span>}
-                        <span>{new Date(save.saved_at).toLocaleDateString()}</span>
-                      </div>
+                      {/* Author · platform */}
+                      {save.author && (
+                        <div className="flex items-center gap-4 text-sm text-gray-500 mb-3">
+                          <span>by @{save.author}</span>
+                          <span>{save.platform}</span>
+                        </div>
+                      )}
 
                       {/* Category + tag pills */}
                       {(save.event_type || save.category || save.tags.length > 0) && (
@@ -1149,9 +1307,158 @@ export default function Dashboard() {
                 </div>
               );
             })
-          )}
+          ) : null}
         </div>)}
       </main>
+
+      {/* Invite Panel */}
+      {invitingEvent && (
+        <InvitePanel
+          event={invitingEvent}
+          onClose={() => setInvitingEvent(null)}
+          displayName={user?.display_name || user?.username || ''}
+          username={user?.username || ''}
+        />
+      )}
+
+      {/* Edit Portal Event Modal */}
+      {editingPortalEvent && (
+        <NewEventModal
+          existingEvent={editingPortalEvent}
+          onClose={() => setEditingPortalEvent(null)}
+          onSave={(evt) => {
+            persistPortalEvents(portalEvents.map(e => e.id === editingPortalEvent.id ? { ...editingPortalEvent, ...evt } : e));
+            setEditingPortalEvent(null);
+          }}
+          sharedCategories={displayCategories}
+          sharedTags={displayTags}
+          customCategories={customCategories}
+          customTags={customTags}
+          onAddCategory={(v) => { const next = [...customCategories, v]; setCustomCategories(next); if (user?.id) localStorage.setItem(`lokeet_custom_categories_${user.id}`, JSON.stringify(next)); }}
+          onDeleteCategory={(v) => { const next = customCategories.filter(x => x !== v); setCustomCategories(next); if (user?.id) localStorage.setItem(`lokeet_custom_categories_${user.id}`, JSON.stringify(next)); }}
+          onAddTag={(v) => { const next = [...customTags, v]; setCustomTags(next); if (user?.id) localStorage.setItem(`lokeet_custom_tags_${user.id}`, JSON.stringify(next)); }}
+          onDeleteTag={(v) => { const next = customTags.filter(x => x !== v); setCustomTags(next); if (user?.id) localStorage.setItem(`lokeet_custom_tags_${user.id}`, JSON.stringify(next)); }}
+          tagsByCategory={CATEGORY_TAGS}
+        />
+      )}
+
+      {/* Delete Portal Event Confirm */}
+      {pendingDeletePortalEvent && (
+        <DeleteConfirmPopup
+          itemName={pendingDeletePortalEvent.name}
+          onConfirm={() => { handleDeletePortalEvent(pendingDeletePortalEvent.id); setPendingDeletePortalEvent(null); }}
+          onCancel={() => setPendingDeletePortalEvent(null)}
+        />
+      )}
+
+      {/* New Event Modal */}
+      {showNewEventModal && (
+        <NewEventModal
+          onClose={() => setShowNewEventModal(false)}
+          onSave={(evt) => {
+            const newEvt: PortalEvent = { ...evt, id: `evt_${Date.now()}`, created_at: new Date().toISOString() };
+            persistPortalEvents([newEvt, ...portalEvents]);
+            setShowNewEventModal(false);
+          }}
+          sharedCategories={displayCategories}
+          sharedTags={displayTags}
+          customCategories={customCategories}
+          customTags={customTags}
+          onAddCategory={(v) => { const next = [...customCategories, v]; setCustomCategories(next); if (user?.id) localStorage.setItem(`lokeet_custom_categories_${user.id}`, JSON.stringify(next)); }}
+          onDeleteCategory={(v) => { const next = customCategories.filter(x => x !== v); setCustomCategories(next); if (user?.id) localStorage.setItem(`lokeet_custom_categories_${user.id}`, JSON.stringify(next)); }}
+          onAddTag={(v) => { const next = [...customTags, v]; setCustomTags(next); if (user?.id) localStorage.setItem(`lokeet_custom_tags_${user.id}`, JSON.stringify(next)); }}
+          onDeleteTag={(v) => { const next = customTags.filter(x => x !== v); setCustomTags(next); if (user?.id) localStorage.setItem(`lokeet_custom_tags_${user.id}`, JSON.stringify(next)); }}
+          tagsByCategory={CATEGORY_TAGS}
+        />
+      )}
+
+      {/* Share Modal */}
+      {showShareModal && (() => {
+        const username = user?.username || '';
+        const origin = typeof window !== 'undefined' ? window.location.origin : 'https://lokeet.io';
+        const base = `${origin}/${username}/events`;
+        const fp = new URLSearchParams();
+        if (cityFilter !== 'all') fp.set('city', cityFilter);
+        if (eventTypeFilter !== 'all') fp.set('category', eventTypeFilter);
+        if (tagFilter !== 'all') fp.set('tag', tagFilter);
+        if (customDateFrom) fp.set('dateFrom', customDateFrom);
+        if (customDateTo) fp.set('dateTo', customDateTo);
+        if (sortBy !== 'date') fp.set('sort', sortBy);
+        if (sortDirection !== 'asc') fp.set('dir', sortDirection);
+        if (shareDefaultView !== 'list') fp.set('view', shareDefaultView);
+        const filteredUrl = `${base}${fp.toString() ? '?' + fp.toString() : ''}`;
+        const selectionPills = [
+          cityFilter !== 'all' ? `City: ${cityFilter}` : 'All Cities',
+          eventTypeFilter !== 'all' ? `Category: ${eventTypeFilter}` : 'All Categories',
+          tagFilter !== 'all' ? `Tag: ${tagFilter}` : 'All Tags',
+          (customDateFrom || customDateTo) ? `Dates: ${customDateFrom || '…'} – ${customDateTo || '…'}` : 'All Dates',
+          sortBy !== 'date' ? `Sort: ${sortBy}` : null,
+          sortDirection !== 'asc' ? '↓ Descending' : null,
+        ].filter(Boolean) as string[];
+        function copyText(text: string, btn: HTMLButtonElement) {
+          navigator.clipboard.writeText(text);
+          const orig = btn.textContent; btn.textContent = 'Copied!';
+          setTimeout(() => { btn.textContent = orig; }, 1500);
+        }
+        function embedFor(url: string) {
+          return `<iframe src="${url}" width="100%" height="600" style="border:none;border-radius:12px;" title="${username}'s Events on Lokeet" loading="lazy"></iframe>`;
+        }
+        return (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+            <div className="absolute inset-0 bg-black/40" onClick={() => setShowShareModal(false)} />
+            <div className="relative bg-white border-2 border-black rounded-3xl shadow-lg p-8 w-full max-w-lg max-h-[90vh] overflow-y-auto">
+              <button onClick={() => setShowShareModal(false)} className="absolute top-5 right-5 text-gray-400 hover:text-gray-700 transition-colors">
+                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+              </button>
+              <h2 className="text-2xl font-bold mb-1">Share</h2>
+              <p className="text-sm text-gray-500 mb-6">Share a live view of your events. Updates automatically as you add or edit on Lokeet.</p>
+              {!username ? (
+                <p className="text-sm text-red-500">Set a username in your profile to enable sharing.</p>
+              ) : (
+                <>
+                  <div className="mb-6">
+                    <p className="text-sm font-semibold mb-2">Current Selection</p>
+                    <div className="flex flex-wrap gap-1.5 mb-3">
+                      {selectionPills.map(f => (
+                        <span key={f} className="px-2.5 py-1 text-xs rounded-full bg-gray-100 border border-gray-200 text-gray-600">{f}</span>
+                      ))}
+                    </div>
+                    <div className="flex gap-2">
+                      <input readOnly value={filteredUrl} className="flex-1 px-3 py-2 border rounded-lg text-sm bg-gray-50 text-gray-700 truncate" />
+                      <button type="button" onClick={(e) => copyText(filteredUrl, e.currentTarget)}
+                        className="px-4 py-2 border-2 border-gray-900 rounded-lg text-sm font-semibold hover:bg-gray-50 flex-shrink-0">Copy</button>
+                    </div>
+                  </div>
+                  <div className="border-t border-gray-100 pt-5 mb-6">
+                    <p className="text-sm font-semibold mb-1">Set Default View</p>
+                    <p className="text-xs text-gray-500 mb-3">Choose what view visitors see when they open your link.</p>
+                    <div className="flex gap-2">
+                      {(['list', 'calendar', 'map'] as const).map(v => (
+                        <button key={v} type="button" onClick={() => setShareDefaultView(v)}
+                          className={`flex-1 flex flex-col items-center gap-1.5 py-3 rounded-xl border-2 transition-colors ${shareDefaultView === v ? 'border-gray-900 bg-gray-50' : 'border-gray-200 hover:border-gray-300'}`}>
+                          {v === 'list' && <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>}
+                          {v === 'calendar' && <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>}
+                          {v === 'map' && <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg>}
+                          <span className="text-xs font-medium capitalize">{v}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="border-t border-gray-100 pt-5">
+                    <p className="text-sm font-semibold mb-2">Embed Code</p>
+                    <div className="flex gap-2 items-start">
+                      <textarea readOnly value={embedFor(filteredUrl)} rows={3} className="flex-1 px-3 py-2 border rounded-lg text-xs bg-gray-50 text-gray-600 resize-none font-mono" />
+                      <button type="button" onClick={(e) => copyText(embedFor(filteredUrl), e.currentTarget as HTMLButtonElement)}
+                        className="px-4 py-2 border-2 border-gray-900 rounded-lg text-sm font-semibold hover:bg-gray-50 flex-shrink-0">Copy</button>
+                    </div>
+                    <p className="text-xs text-gray-400 mt-2">Paste into any website to embed your live events.</p>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* New Save Modal */}
       {showNewSaveModal && (
@@ -1187,6 +1494,7 @@ export default function Dashboard() {
           onClose={() => setShowProfilePanel(false)}
           onLogout={handleLogout}
           onProfileUpdate={(u) => setUser(u)}
+          onFinishSetup={() => { setShowProfilePanel(false); router.push('/onboarding'); }}
         />
       )}
 
@@ -1203,6 +1511,49 @@ export default function Dashboard() {
           onConfirm={() => { handleDeleteSave(pendingDeleteSave.id); setPendingDeleteSave(null); }}
           onCancel={() => setPendingDeleteSave(null)}
         />
+      )}
+
+      {/* Share Category drawer */}
+      {shareCategoryResult && (
+        <div className="fixed inset-0 z-50 flex justify-end">
+          <div className="absolute inset-0 bg-black/20" onClick={() => setShareCategoryResult(null)} />
+          <div className="relative w-full max-w-md bg-white h-full shadow-2xl flex flex-col">
+            {/* Header */}
+            <div className="flex items-center justify-between px-6 py-5 border-b border-gray-100 flex-shrink-0">
+              <div className="min-w-0 flex-1">
+                <h2 className="text-lg font-bold">Share Category</h2>
+                <p className="text-sm text-gray-500 truncate">{shareCategoryResult.category}</p>
+              </div>
+              <button onClick={() => setShareCategoryResult(null)} className="text-gray-400 hover:text-gray-700 transition-colors flex-shrink-0 ml-4">
+                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
+                </svg>
+              </button>
+            </div>
+            {/* Body */}
+            <div className="flex-1 overflow-y-auto px-6 py-6">
+              <p className="text-sm text-gray-500 mb-6">
+                Anyone with this link can view your <span className="font-semibold text-gray-900">{shareCategoryResult.category}</span> saves.
+              </p>
+              {/* Link box */}
+              <div className="bg-gray-50 border border-gray-200 rounded-xl p-4 mb-4">
+                <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">Share Link</p>
+                <p className="text-sm text-gray-800 break-all">{shareCategoryResult.url}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard.writeText(shareCategoryResult.url);
+                  setShareCopied(true);
+                  setTimeout(() => setShareCopied(false), 2000);
+                }}
+                className="w-full bg-gray-900 text-white font-semibold py-3 rounded-xl hover:bg-gray-700 transition-colors"
+              >
+                {shareCopied ? '✓ Copied!' : 'Copy Link'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Edit Save Modal */}
@@ -1331,7 +1682,7 @@ function DeleteConfirmPopup({ itemName, onConfirm, onCancel, warning }: {
   );
 }
 
-function DeletableSelect({ value, onChange, options, onDelete, defaultLabel, defaultValue = 'all', addNewLabel, onAddNew, className = '', deleteWarning, optionGroups }: {
+function DeletableSelect({ value, onChange, options, onDelete, defaultLabel, defaultValue = 'all', addNewLabel, onAddNew, className = '', deleteWarning, optionGroups, square = false }: {
   value: string;
   onChange: (v: string) => void;
   options: { value: string; label: string; deletable?: boolean }[];
@@ -1343,20 +1694,47 @@ function DeletableSelect({ value, onChange, options, onDelete, defaultLabel, def
   className?: string;
   deleteWarning?: (v: string) => string | null;
   optionGroups?: { label: string; options: { value: string; label: string; deletable?: boolean }[] }[];
+  square?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<{ value: string; warning?: string } | null>(null);
   const ref = useRef<HTMLDivElement>(null);
+  const dropdownRef = useRef<HTMLDivElement>(null);
+  const [dropdownStyle, setDropdownStyle] = useState<React.CSSProperties>({});
 
   useEffect(() => {
     function handle(e: MouseEvent) {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
+      if (
+        ref.current && !ref.current.contains(e.target as Node) &&
+        (!dropdownRef.current || !dropdownRef.current.contains(e.target as Node))
+      ) setOpen(false);
     }
     document.addEventListener('mousedown', handle);
     return () => document.removeEventListener('mousedown', handle);
   }, []);
 
+  useEffect(() => {
+    if (!open) return;
+    const close = () => setOpen(false);
+    window.addEventListener('scroll', close, true);
+    return () => window.removeEventListener('scroll', close, true);
+  }, [open]);
+
   const selectedLabel = options.find(o => o.value === value)?.label ?? (value === defaultValue ? defaultLabel : value);
+
+  function handleToggle() {
+    if (!open && ref.current) {
+      const rect = ref.current.getBoundingClientRect();
+      setDropdownStyle({
+        position: 'fixed',
+        top: rect.bottom + 4,
+        left: rect.left,
+        minWidth: Math.max(rect.width, 200),
+        zIndex: 200,
+      });
+    }
+    setOpen(o => !o);
+  }
 
   function requestDelete(v: string) {
     const warning = deleteWarning?.(v) ?? undefined;
@@ -1370,14 +1748,27 @@ function DeletableSelect({ value, onChange, options, onDelete, defaultLabel, def
 
   return (
     <div ref={ref} className={`relative ${className}`}>
-      <button type="button" onClick={() => setOpen(o => !o)}
-        className="w-full px-4 py-2 border rounded-lg bg-white text-sm flex items-center gap-2 min-w-[130px]">
-        <span className="flex-1 text-left truncate">{value === defaultValue ? defaultLabel : selectedLabel}</span>
-        <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className={`flex-shrink-0 transition-transform ${open ? 'rotate-180' : ''}`}><polyline points="6 9 12 15 18 9"/></svg>
+      <button type="button" onClick={handleToggle}
+        className={square
+          ? 'w-full px-4 py-2 border rounded-lg bg-white text-sm flex items-center gap-2'
+          : `px-3 py-1.5 text-xs rounded-full border flex items-center gap-1.5 whitespace-nowrap transition-colors ${value !== defaultValue ? 'bg-gray-900 text-white border-gray-900' : 'bg-gray-100 border-gray-200 text-gray-700 hover:bg-gray-200'}`}>
+        <span className={square ? 'flex-1 text-left truncate' : 'truncate max-w-[140px]'}>{value === defaultValue ? defaultLabel : selectedLabel}</span>
+        {!square && value !== defaultValue && (
+          <span
+            role="button"
+            onClick={e => { e.stopPropagation(); onChange(defaultValue); setOpen(false); }}
+            className="flex-shrink-0 opacity-60 hover:opacity-100 transition-opacity cursor-pointer"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </span>
+        )}
+        {(square || value === defaultValue) && (
+          <svg xmlns="http://www.w3.org/2000/svg" width={square ? 12 : 10} height={square ? 12 : 10} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className={`flex-shrink-0 transition-transform ${open ? 'rotate-180' : ''}`}><polyline points="6 9 12 15 18 9"/></svg>
+        )}
       </button>
 
       {open && (
-        <div className="absolute top-full left-0 mt-1 bg-white border border-gray-200 rounded-lg shadow-lg z-50 min-w-[200px] max-h-64 overflow-y-auto">
+        <div ref={dropdownRef} className="bg-white border border-gray-200 rounded-lg shadow-lg max-h-64 overflow-y-auto" style={dropdownStyle}>
           <button type="button" onClick={() => { onChange(defaultValue); setOpen(false); }}
             className={`w-full px-4 py-2 text-left text-sm hover:bg-gray-50 transition-colors ${value === defaultValue ? 'font-semibold' : ''}`}>
             {defaultLabel}
@@ -1778,12 +2169,10 @@ function SaveModal({ existingSave, onClose, onSave, sharedCities = [], sharedCat
     'Lifestyle': ['Guides', 'For Kids', 'Pet Friendly'],
     'Shopping': ['Apparel', 'Jewelry', 'Markets', 'Souvenirs'],
   };
-  const FORM_CONTENT_TYPE_TAGS = ['Local (no voiceover)', 'Creator (voiceover)'];
   const availableTagsForForm = Array.from(new Set([
-    ...FORM_CONTENT_TYPE_TAGS,
     ...(formData.category && categoryTags[formData.category]
       ? [...categoryTags[formData.category], ...customTags]
-      : sharedTags.filter(t => !FORM_CONTENT_TYPE_TAGS.includes(t))),
+      : sharedTags),
   ]));
 
   const [showFormCityInput, setShowFormCityInput] = useState(false);
@@ -1928,6 +2317,7 @@ function SaveModal({ existingSave, onClose, onSave, sharedCities = [], sharedCat
                 addNewLabel="+ Add new city…"
                 onAddNew={() => setShowFormCityInput(true)}
                 className="w-full"
+                square
               />
               {showFormCityInput && (
                 <div className="flex gap-2">
@@ -1959,6 +2349,7 @@ function SaveModal({ existingSave, onClose, onSave, sharedCities = [], sharedCat
                   addNewLabel="+ Add new…"
                   onAddNew={() => setShowFormCategoryInput(true)}
                   className="w-full"
+                  square
                 />
                 {showFormCategoryInput && (
                   <div className="flex gap-2">
@@ -2000,6 +2391,7 @@ function SaveModal({ existingSave, onClose, onSave, sharedCities = [], sharedCat
                   addNewLabel="+ Add new tag…"
                   onAddNew={() => setShowFormTagInput(true)}
                   className="w-full"
+                  square
                 />
                 {showFormTagInput && (
                   <div className="flex gap-2">
@@ -2169,6 +2561,209 @@ function SaveModal({ existingSave, onClose, onSave, sharedCities = [], sharedCat
             {saveError && (
               <p className="text-sm text-red-600 mt-2 text-center">{saveError}</p>
             )}
+          </form>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function NewEventModal({ onClose, onSave, existingEvent, sharedCategories, sharedTags, customCategories, customTags, onAddCategory, onDeleteCategory, onAddTag, onDeleteTag, tagsByCategory }: {
+  onClose: () => void;
+  onSave: (evt: Omit<PortalEvent, "id" | "created_at">) => void;
+  existingEvent?: PortalEvent;
+  sharedCategories: string[];
+  sharedTags: string[];
+  customCategories: string[];
+  customTags: string[];
+  onAddCategory: (v: string) => void;
+  onDeleteCategory: (v: string) => void;
+  onAddTag: (v: string) => void;
+  onDeleteTag: (v: string) => void;
+  tagsByCategory: Record<string, string[]>;
+}) {
+  const [form, setForm] = useState<EventFormData>({
+    name: existingEvent?.name || "",
+    address: existingEvent?.address || "",
+    city: existingEvent?.city || "",
+    state: existingEvent?.state || "",
+    date: existingEvent?.date || "",
+    end_date: existingEvent?.end_date || "",
+    recurring: "none",
+    recurInterval: 1,
+    recurFreq: "week",
+    category: existingEvent?.category || "",
+    tags: existingEvent?.tags || [],
+  });
+  const [saving, setSaving] = useState(false);
+  const [showFormCategoryInput, setShowFormCategoryInput] = useState(false);
+  const [showFormTagInput, setShowFormTagInput] = useState(false);
+  const [newFormCategoryInput, setNewFormCategoryInput] = useState("");
+  const [newFormTagInput, setNewFormTagInput] = useState("");
+
+  function toggleTag(tag: string) {
+    setForm(f => ({ ...f, tags: f.tags.includes(tag) ? f.tags.filter(t => t !== tag) : [...f.tags, tag] }));
+  }
+
+  const availableTagsForForm = (() => {
+    const base = form.category && tagsByCategory[form.category] ? tagsByCategory[form.category] : [...sharedTags];
+    return Array.from(new Set([...base, ...customTags]));
+  })();
+
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setSaving(true);
+    onSave({
+      name: form.name,
+      address: form.address,
+      city: form.city,
+      state: form.state,
+      date: form.date,
+      end_date: form.end_date || undefined,
+      recurring: form.recurring === "custom"
+        ? `Every ${form.recurInterval} ${form.recurFreq}${form.recurInterval !== 1 ? "s" : ""}`
+        : form.recurring,
+      category: form.category || undefined,
+      tags: form.tags.length > 0 ? form.tags : undefined,
+    });
+    setSaving(false);
+  }
+
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end">
+      <div className="absolute inset-0 bg-black/20" onClick={onClose} />
+      <div className="relative w-full max-w-lg bg-white h-full shadow-2xl flex flex-col">
+        <div className="flex items-center justify-between px-6 py-5 border-b border-gray-100 flex-shrink-0">
+          <h2 className="text-lg font-bold">{existingEvent ? "Edit Event" : "New Event"}</h2>
+          <button onClick={onClose} className="text-gray-400 hover:text-gray-700 transition-colors">
+            <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+        <div className="flex-1 overflow-y-auto px-6 py-6">
+          <form onSubmit={handleSubmit} className="space-y-5">
+            <div>
+              <label className="block text-sm font-medium mb-1">Address</label>
+              <RadarAddressInput
+                value={form.address}
+                onChange={(raw) => setForm(f => ({ ...f, address: raw }))}
+                onSelect={(result) => {
+                  const cityStr = result.city ? `${result.city}${result.stateCode ? `, ${result.stateCode}` : ""}` : "";
+                  setForm(f => ({ ...f, address: result.formattedAddress, name: f.name || result.placeLabel || "", city: cityStr || f.city, state: result.stateCode || f.state }));
+                }}
+                placeholder="Enter name or address to search"
+              />
+            </div>
+            <div>
+              <label className="block text-sm font-medium mb-1">Name</label>
+              <input type="text" value={form.name} onChange={(e) => setForm(f => ({ ...f, name: e.target.value }))}
+                className="w-full px-4 py-3 border rounded-lg focus:ring-2 focus:ring-[#42a746] focus:border-transparent" placeholder="Event or venue name" />
+            </div>
+            <div>
+              <label className="block text-sm font-medium mb-1">City</label>
+              <input type="text" value={form.city} onChange={(e) => setForm(f => ({ ...f, city: e.target.value }))}
+                className="w-full px-4 py-3 border rounded-lg focus:ring-2 focus:ring-[#42a746] focus:border-transparent" placeholder="e.g. St. Pete, FL" />
+            </div>
+            <div className="flex gap-3">
+              <div className="flex-1 flex flex-col gap-2">
+                <label className="block text-sm font-medium">Category</label>
+                <DeletableSelect
+                  value={form.category} onChange={(v) => setForm(f => ({ ...f, category: v, tags: [] }))}
+                  defaultLabel="Select..." defaultValue=""
+                  options={sharedCategories.map(c => ({ value: c, label: c, deletable: customCategories.includes(c) }))}
+                  onDelete={(v) => { onDeleteCategory(v); if (form.category === v) setForm(f => ({ ...f, category: "", tags: [] })); }}
+                  addNewLabel="+ Add new..." onAddNew={() => setShowFormCategoryInput(true)} className="w-full" square
+                />
+                {showFormCategoryInput && (
+                  <div className="flex gap-2">
+                    <input type="text" value={newFormCategoryInput} onChange={e => setNewFormCategoryInput(e.target.value)} placeholder="e.g. Charity"
+                      className="flex-1 px-3 py-1.5 border rounded-lg text-sm focus:ring-2 focus:ring-[#42a746] focus:border-transparent" />
+                    <button type="button" onClick={() => { const v = newFormCategoryInput.trim(); if (v) { onAddCategory(v); setForm(f => ({ ...f, category: v, tags: [] })); setNewFormCategoryInput(""); } setShowFormCategoryInput(false); }}
+                      className="px-3 py-1.5 border-2 border-gray-900 rounded-lg text-sm font-semibold hover:bg-gray-50">Add</button>
+                    <button type="button" onClick={() => { setShowFormCategoryInput(false); setNewFormCategoryInput(""); }} className="px-2 py-1.5 text-sm text-gray-400 hover:text-gray-600">x</button>
+                  </div>
+                )}
+              </div>
+              <div className="flex-1 flex flex-col gap-2">
+                <label className="block text-sm font-medium">Tags</label>
+                <DeletableSelect
+                  value="" onChange={(v) => { if (v) toggleTag(v); }}
+                  defaultLabel="Select..." defaultValue=""
+                  options={availableTagsForForm.filter(t => !form.tags.includes(t)).map(t => ({ value: t, label: t, deletable: customTags.includes(t) }))}
+                  optionGroups={(() => {
+                    const cat = form.category;
+                    const suggested = cat && tagsByCategory[cat] ? tagsByCategory[cat] : [];
+                    const available = availableTagsForForm.filter(t => !form.tags.includes(t));
+                    if (!suggested.length) return undefined;
+                    return [
+                      { label: `Suggested for ${cat}`, options: available.filter(t => suggested.includes(t)).map(t => ({ value: t, label: t, deletable: customTags.includes(t) })) },
+                      { label: "All Tags", options: available.filter(t => !suggested.includes(t)).map(t => ({ value: t, label: t, deletable: customTags.includes(t) })) },
+                    ];
+                  })()}
+                  onDelete={(v) => { onDeleteTag(v); if (form.tags.includes(v)) toggleTag(v); }}
+                  addNewLabel="+ Add new tag..." onAddNew={() => setShowFormTagInput(true)} className="w-full" square
+                />
+                {showFormTagInput && (
+                  <div className="flex gap-2">
+                    <input type="text" value={newFormTagInput} onChange={e => setNewFormTagInput(e.target.value)} placeholder="e.g. Outdoor"
+                      className="flex-1 px-3 py-1.5 border rounded-lg text-sm focus:ring-2 focus:ring-[#42a746] focus:border-transparent" />
+                    <button type="button" onClick={() => { const v = newFormTagInput.trim(); if (v) { onAddTag(v); toggleTag(v); setNewFormTagInput(""); } setShowFormTagInput(false); }}
+                      className="px-3 py-1.5 border-2 border-gray-900 rounded-lg text-sm font-semibold hover:bg-gray-50">Add</button>
+                    <button type="button" onClick={() => { setShowFormTagInput(false); setNewFormTagInput(""); }} className="px-3 py-1.5 text-sm text-gray-400 hover:text-gray-600">x</button>
+                  </div>
+                )}
+                {form.tags.length > 0 && (
+                  <div className="flex flex-wrap gap-2">
+                    {form.tags.map(tag => (
+                      <button key={tag} type="button" onClick={() => toggleTag(tag)}
+                        className="px-3 py-1 rounded-full text-xs border border-gray-900 bg-gray-100 font-semibold flex items-center gap-1 hover:bg-red-50 hover:border-red-300 transition-colors">
+                        {tag} <span className="text-gray-400">x</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+            <div className="flex gap-3">
+              <div className="flex-1">
+                <label className="block text-sm font-medium mb-1">Date</label>
+                <DateRangePicker startDate={form.date} endDate={form.end_date} onChange={(start, end) => setForm(f => ({ ...f, date: start, end_date: end }))} />
+              </div>
+              <div className="flex-1">
+                <label className="block text-sm font-medium mb-1">Recurring</label>
+                <select value={form.recurring} onChange={(e) => setForm(f => ({ ...f, recurring: e.target.value as EventFormData["recurring"] }))}
+                  className="w-full px-4 py-3 border rounded-lg focus:ring-2 focus:ring-[#42a746] focus:border-transparent">
+                  <option value="none">Does not repeat</option>
+                  <option value="daily">Daily</option>
+                  <option value="weekly">Weekly on {form.date ? new Date(form.date + "T12:00:00").toLocaleDateString("en-US", { weekday: "long" }) : "same day"}</option>
+                  <option value="monthly">Monthly</option>
+                  <option value="annually">Annually</option>
+                  <option value="weekdays">Every weekday (Mon-Fri)</option>
+                  <option value="custom">Custom...</option>
+                </select>
+              </div>
+            </div>
+            {form.recurring === "custom" && (
+              <div className="flex items-center gap-2">
+                <span className="text-sm text-gray-600 whitespace-nowrap">Every</span>
+                <input type="number" min={1} max={99} value={form.recurInterval}
+                  onChange={(e) => setForm(f => ({ ...f, recurInterval: Math.max(1, parseInt(e.target.value) || 1) }))}
+                  className="w-16 px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-[#42a746] focus:border-transparent text-center" />
+                <select value={form.recurFreq} onChange={(e) => setForm(f => ({ ...f, recurFreq: e.target.value as EventFormData["recurFreq"] }))}
+                  className="flex-1 px-3 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-[#42a746] focus:border-transparent">
+                  <option value="day">{form.recurInterval === 1 ? "Day" : "Days"}</option>
+                  <option value="week">{form.recurInterval === 1 ? "Week" : "Weeks"}</option>
+                  <option value="month">{form.recurInterval === 1 ? "Month" : "Months"}</option>
+                  <option value="year">{form.recurInterval === 1 ? "Year" : "Years"}</option>
+                </select>
+              </div>
+            )}
+            <div className="flex gap-3 pt-2">
+              <button type="button" onClick={onClose} className="flex-1 py-3 border rounded-lg text-sm hover:bg-gray-50 transition-colors">Cancel</button>
+              <button type="submit" disabled={saving}
+                className="flex-1 bg-white text-gray-900 font-semibold py-3 rounded-lg shadow-lg hover:bg-gray-50 transition-colors duration-300 border-2 border-gray-900 disabled:opacity-50">
+                {saving ? "Saving..." : existingEvent ? "Save Changes" : "Save Event"}
+              </button>
+            </div>
           </form>
         </div>
       </div>

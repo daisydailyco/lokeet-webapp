@@ -25,7 +25,8 @@ export default function LoginPage() {
       const result = await api.login(email, password, rememberMe);
 
       if (result.success) {
-        router.push('/dashboard');
+        const profile = await api.getProfile().catch(() => null);
+        router.push(profile?.display_name ? '/dashboard' : '/onboarding');
       } else {
         setError(result.error || 'Login failed');
       }
