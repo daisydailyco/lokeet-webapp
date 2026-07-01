@@ -774,9 +774,6 @@ export default function Portal() {
                     {p.charAt(0).toUpperCase() + p.slice(1)}
                   </button>
                 ))}
-                {rightPanel === 'responses' && selectedForm && (
-                  <span className="ml-auto text-sm text-gray-500 self-center">{selectedForm.formName} · {selectedForm.eventName}</span>
-                )}
               </div>
 
               {rightPanel === 'forms' ? (
@@ -826,6 +823,7 @@ export default function Portal() {
                     </div>
                   ) : formResponses.length === 0 ? (
                     <div className="text-center py-12">
+                      {selectedForm && <p className="text-base font-semibold text-gray-900 mb-4">{selectedForm.formName}</p>}
                       <p className="text-gray-500 text-sm font-medium">No responses yet</p>
                       <p className="text-gray-400 text-xs mt-1">Share the form link to start collecting responses.</p>
                       {user?.username && (
@@ -853,6 +851,7 @@ export default function Portal() {
                     </div>
                   ) : (
                     <div className="overflow-x-auto">
+                      {selectedForm && <p className="text-base font-semibold text-gray-900 mb-4">{selectedForm.formName}</p>}
                       <table className="w-full text-sm">
                         <thead>
                           <tr className="border-b border-gray-100">
