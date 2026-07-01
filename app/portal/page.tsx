@@ -790,6 +790,11 @@ export default function Portal() {
                     displayName={user?.display_name || user?.username || ''}
                     username={user?.username || ''}
                     allForms={allFormsList}
+                    onViewResponses={(slug, formName) => {
+                      const match = allFormsList.find(f => f.slug === slug) ?? { eventId: events[0]?.id || '', eventName: events[0]?.name || '', slug, formName };
+                      selectForm(match);
+                      setRightPanel('responses');
+                    }}
                   />
                 )
               ) : (
@@ -1496,7 +1501,7 @@ function toSlug(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9\s-]/g, '').trim().replace(/\s+/g, '-').replace(/-+/g, '-').slice(0, 60) || 'form';
 }
 
-function PublicFormBuilder({ event, displayName, username, onClose, startInBuilder, allForms }: { event: PortalEvent; displayName: string; username: string; onClose?: () => void; startInBuilder?: boolean; allForms?: { eventId: string; eventName: string; slug: string; formName: string }[] }) {
+function PublicFormBuilder({ event, displayName, username, onClose, startInBuilder, allForms, onViewResponses }: { event: PortalEvent; displayName: string; username: string; onClose?: () => void; startInBuilder?: boolean; allForms?: { eventId: string; eventName: string; slug: string; formName: string }[]; onViewResponses?: (slug: string, formName: string) => void }) {
 
   function loadForms(): RsvpFormConfig[] {
     try {
@@ -1966,13 +1971,17 @@ function PublicFormBuilder({ event, displayName, username, onClose, startInBuild
           <button type="button" onClick={() => openBuilder(activeIdx)}
             className="flex-1 py-2.5 border rounded-lg text-sm hover:bg-gray-50 transition-colors">Edit Form</button>
           <button type="button" onClick={async () => {
-            setShowingResponses(true);
-            setLoadingResponses(true);
-            setResponses(null);
             const slug = toSlug(savedForm.formName || event.name || 'form');
-            const data = await api.getPortalFormResponses(slug);
-            setResponses(data);
-            setLoadingResponses(false);
+            if (onViewResponses) {
+              onViewResponses(slug, savedForm.formName);
+            } else {
+              setShowingResponses(true);
+              setLoadingResponses(true);
+              setResponses(null);
+              const data = await api.getPortalFormResponses(slug);
+              setResponses(data);
+              setLoadingResponses(false);
+            }
           }}
             className="flex-1 py-2.5 border-2 border-gray-900 rounded-lg text-sm font-semibold hover:bg-gray-50 transition-colors">
             View Responses
