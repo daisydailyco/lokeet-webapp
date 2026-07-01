@@ -98,8 +98,6 @@ export default function Portal() {
   const [invitingEvent, setInvitingEvent] = useState<PortalEvent | null>(null);
 
   const [rightPanel, setRightPanel] = useState<'forms' | 'responses'>('forms');
-  const [rightBuilderEvent, setRightBuilderEvent] = useState<PortalEvent | null>(null);
-  const [rightBuilderStartInBuilder, setRightBuilderStartInBuilder] = useState(false);
   const [portalView, setPortalView] = useState<'list' | 'calendar' | 'map'>('list');
   const [portalCalMonth, setPortalCalMonth] = useState(() => { const d = new Date(); d.setDate(1); d.setHours(0,0,0,0); return d; });
   // Filter state
@@ -782,120 +780,16 @@ export default function Portal() {
               </div>
 
               {rightPanel === 'forms' ? (
-                rightBuilderEvent ? (
+                events.length === 0 ? (
+                  <div className="text-center py-12">
+                    <p className="text-gray-400 text-sm">Add an event to get started with forms.</p>
+                  </div>
+                ) : (
                   <PublicFormBuilder
-                    event={rightBuilderEvent}
+                    event={events[0]}
                     displayName={user?.display_name || user?.username || ''}
                     username={user?.username || ''}
-                    onClose={() => { setRightBuilderEvent(null); setRightBuilderStartInBuilder(false); }}
-                    startInBuilder={rightBuilderStartInBuilder}
                   />
-                ) : (
-                /* ── All Forms view ── */
-                <div className="space-y-4">
-                  <div className="flex items-baseline gap-3 mb-1">
-                    <h2 className="text-xl font-bold">All Forms</h2>
-                    <span className="text-sm text-gray-500">{allFormsList.length} form{allFormsList.length !== 1 ? 's' : ''}</span>
-                  </div>
-
-                  {/* Your Forms */}
-                  <div className="space-y-2">
-                    <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Your Forms</p>
-                    {allFormsList.length === 0 ? (
-                      <div className="bg-white border-2 border-dashed border-gray-200 rounded-xl p-6 text-center">
-                        <p className="text-sm text-gray-400">No forms yet</p>
-                        <p className="text-xs text-gray-300 mt-1">Click the mail icon on an event to create your first form.</p>
-                      </div>
-                    ) : (
-                      allFormsList.map(f => (
-                        <button key={f.slug} type="button"
-                          onClick={() => {
-                            const evt = events.find(e => e.id === f.eventId);
-                            if (evt) { setRightBuilderEvent(evt); }
-                          }}
-                          className="w-full text-left bg-white border-2 border-gray-100 rounded-xl p-4 hover:border-gray-300 transition-colors">
-                          <p className="font-semibold text-gray-900 text-sm">{f.formName || 'Untitled Form'}</p>
-                          <p className="text-xs text-gray-400 mt-0.5">{f.eventName}</p>
-                        </button>
-                      ))
-                    )}
-                  </div>
-
-                  {/* Templates */}
-                  <div className="space-y-2">
-                    <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Templates</p>
-                    <div className="bg-white border-2 border-gray-100 rounded-xl overflow-hidden">
-                      <div className="flex items-stretch">
-                        <div className="flex-1 p-4 flex items-start gap-3">
-                          <div className="w-8 h-8 rounded-lg bg-gray-900 flex items-center justify-center flex-shrink-0 mt-0.5">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                              <rect x="3" y="3" width="18" height="18" rx="3"/><line x1="8" y1="8" x2="16" y2="8"/><line x1="8" y1="12" x2="16" y2="12"/><line x1="8" y1="16" x2="12" y2="16"/>
-                            </svg>
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <p className="font-semibold text-gray-900 text-sm mb-0.5">Public Intake Form</p>
-                            <p className="text-xs text-gray-400 leading-snug">Pre-filled with event info and standard name + email fields.</p>
-                          </div>
-                        </div>
-                        <div className="border-l border-gray-100 flex-shrink-0 flex items-center">
-                          <button type="button"
-                            onClick={() => { const evt = events[0]; if (evt) { setRightBuilderEvent(evt); setRightBuilderStartInBuilder(false); } }}
-                            disabled={events.length === 0}
-                            title="Edit template"
-                            className="h-full px-2 flex items-center justify-center text-gray-300 hover:text-gray-700 hover:bg-gray-50 transition-colors disabled:opacity-30 disabled:cursor-not-allowed">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                              <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
-                              <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
-                            </svg>
-                          </button>
-                          <button type="button"
-                            onClick={() => { const evt = events[0]; if (evt) { setRightBuilderEvent(evt); setRightBuilderStartInBuilder(true); } }}
-                            disabled={events.length === 0}
-                            title="Create new form from template"
-                            className="h-full px-3 flex items-center justify-center text-gray-300 hover:text-gray-700 hover:bg-gray-50 transition-colors disabled:opacity-30 disabled:cursor-not-allowed">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Custom Form */}
-                    <div className="bg-white border-2 border-gray-100 rounded-xl overflow-hidden">
-                      <div className="flex items-stretch">
-                        <div className="flex-1 p-4 flex items-start gap-3">
-                          <div className="w-8 h-8 rounded-lg bg-gray-200 flex items-center justify-center flex-shrink-0 mt-0.5">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-gray-600">
-                              <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
-                            </svg>
-                          </div>
-                          <div className="flex-1 min-w-0">
-                            <p className="font-semibold text-gray-900 text-sm mb-0.5">Custom Form</p>
-                            <p className="text-xs text-gray-400 leading-snug">Blank form — add only what you need.</p>
-                          </div>
-                        </div>
-                        <div className="border-l border-gray-100 flex-shrink-0 flex items-center">
-                          <button type="button"
-                            onClick={() => { const evt = events[0]; if (evt) { setRightBuilderEvent(evt); setRightBuilderStartInBuilder(false); } }}
-                            disabled={events.length === 0}
-                            title="Edit template"
-                            className="h-full px-2 flex items-center justify-center text-gray-300 hover:text-gray-700 hover:bg-gray-50 transition-colors disabled:opacity-30 disabled:cursor-not-allowed">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                              <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
-                              <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
-                            </svg>
-                          </button>
-                          <button type="button"
-                            onClick={() => { const evt = events[0]; if (evt) { setRightBuilderEvent(evt); setRightBuilderStartInBuilder(true); } }}
-                            disabled={events.length === 0}
-                            title="Create custom form"
-                            className="h-full px-3 flex items-center justify-center text-gray-300 hover:text-gray-700 hover:bg-gray-50 transition-colors disabled:opacity-30 disabled:cursor-not-allowed">
-                            <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
                 )
               ) : (
                 /* ── Responses view ── */
