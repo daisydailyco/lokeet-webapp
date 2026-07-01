@@ -789,6 +789,8 @@ export default function Portal() {
                     event={events[0]}
                     displayName={user?.display_name || user?.username || ''}
                     username={user?.username || ''}
+                    allForms={allFormsList}
+                    onSelectForm={(f) => { selectForm(f); setRightPanel('responses'); }}
                   />
                 )
               ) : (
@@ -1495,7 +1497,7 @@ function toSlug(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9\s-]/g, '').trim().replace(/\s+/g, '-').replace(/-+/g, '-').slice(0, 60) || 'form';
 }
 
-function PublicFormBuilder({ event, displayName, username, onClose, startInBuilder }: { event: PortalEvent; displayName: string; username: string; onClose?: () => void; startInBuilder?: boolean }) {
+function PublicFormBuilder({ event, displayName, username, onClose, startInBuilder, allForms, onSelectForm }: { event: PortalEvent; displayName: string; username: string; onClose?: () => void; startInBuilder?: boolean; allForms?: { eventId: string; eventName: string; slug: string; formName: string }[]; onSelectForm?: (f: { eventId: string; eventName: string; slug: string; formName: string }) => void }) {
 
   function loadForms(): RsvpFormConfig[] {
     try {
@@ -1768,6 +1770,20 @@ function PublicFormBuilder({ event, displayName, username, onClose, startInBuild
                 <p className="text-xs text-gray-400 mt-0.5">
                   {f.fields.filter(x => x.id !== 'hosted_by').length} fields · Created {new Date(f.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
                 </p>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {allForms && allForms.length > 0 && (
+          <div className="space-y-2">
+            <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">All Forms</p>
+            {allForms.map(f => (
+              <button key={f.slug} type="button"
+                onClick={() => onSelectForm?.(f)}
+                className="w-full text-left bg-white border-2 border-gray-100 rounded-xl p-4 hover:border-gray-300 transition-colors">
+                <p className="font-semibold text-gray-900 text-sm">{f.formName || 'Untitled Form'}</p>
+                <p className="text-xs text-gray-400 mt-0.5">{f.eventName}</p>
               </button>
             ))}
           </div>
