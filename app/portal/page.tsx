@@ -97,7 +97,7 @@ export default function Portal() {
   const [editingEvent, setEditingEvent] = useState<PortalEvent | null>(null);
   const [invitingEvent, setInvitingEvent] = useState<PortalEvent | null>(null);
 
-  const [portalSection, setPortalSection] = useState<'events' | 'forms' | 'responses'>('events');
+  const [rightPanel, setRightPanel] = useState<'forms' | 'responses'>('forms');
   const [portalView, setPortalView] = useState<'list' | 'calendar' | 'map'>('list');
   const [portalCalMonth, setPortalCalMonth] = useState(() => { const d = new Date(); d.setDate(1); d.setHours(0,0,0,0); return d; });
   // Filter state
@@ -614,115 +614,14 @@ export default function Portal() {
         </div>
       </div>
 
-      {/* Sub-navigation */}
-      <div className="bg-white border-b border-black/5">
-        <div className="container mx-auto px-4 py-2">
-          <div className="flex gap-1">
-            {(['events', 'forms', 'responses'] as const).map(s => (
-              <button key={s} onClick={() => setPortalSection(s)}
-                className={`px-3 py-1.5 text-sm font-medium rounded-full transition-colors capitalize ${portalSection === s ? 'bg-gray-900 text-white' : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100'}`}>
-                {s.charAt(0).toUpperCase() + s.slice(1)}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-
       {/* Main */}
       <main className="container mx-auto px-4 py-8">
         <div className="flex gap-6 items-start">
 
-          {/* Forms column — 1/3 */}
+          {/* Events column — 1/3 */}
           <div className="w-1/3 min-w-0 flex-shrink-0">
 
-        {portalSection === 'forms' ? (
-          /* ── All Forms view ── */
-          <div className="space-y-4">
-            <div className="flex items-baseline gap-3 mb-1">
-              <h2 className="text-xl font-bold">All Forms</h2>
-              <span className="text-sm text-gray-500">{allFormsList.length} form{allFormsList.length !== 1 ? 's' : ''}</span>
-            </div>
-
-            {/* Your Forms */}
-            <div className="space-y-2">
-              <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Your Forms</p>
-              {allFormsList.length === 0 ? (
-                <div className="bg-white border-2 border-dashed border-gray-200 rounded-xl p-6 text-center">
-                  <p className="text-sm text-gray-400">No forms yet</p>
-                  <p className="text-xs text-gray-300 mt-1">Click the mail icon on an event to create your first form.</p>
-                </div>
-              ) : (
-                allFormsList.map(f => {
-                  const evt = events.find(e => e.id === f.eventId);
-                  return (
-                    <button key={f.slug} type="button"
-                      onClick={() => { if (evt) setInvitingEvent(evt); }}
-                      className="w-full text-left bg-white border-2 border-gray-100 rounded-xl p-4 hover:border-gray-300 transition-colors">
-                      <p className="font-semibold text-gray-900 text-sm">{f.formName || 'Untitled Form'}</p>
-                      <p className="text-xs text-gray-400 mt-0.5">{f.eventName}</p>
-                    </button>
-                  );
-                })
-              )}
-            </div>
-
-            {/* Templates */}
-            <div className="space-y-2">
-              <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Templates</p>
-              <div className="bg-white border-2 border-gray-100 rounded-xl overflow-hidden">
-                <div className="flex items-stretch">
-                  <div className="flex-1 p-4 flex items-start gap-3">
-                    <div className="w-8 h-8 rounded-lg bg-gray-900 flex items-center justify-center flex-shrink-0 mt-0.5">
-                      <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                        <rect x="3" y="3" width="18" height="18" rx="3"/><line x1="8" y1="8" x2="16" y2="8"/><line x1="8" y1="12" x2="16" y2="12"/><line x1="8" y1="16" x2="12" y2="16"/>
-                      </svg>
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="font-semibold text-gray-900 text-sm mb-0.5">Public Intake Form</p>
-                      <p className="text-xs text-gray-400 leading-snug">Pre-filled with event info and standard name + email fields.</p>
-                    </div>
-                  </div>
-                  <div className="border-l border-gray-100 flex-shrink-0 flex items-center">
-                    <button type="button"
-                      onClick={() => { const evt = events[0]; if (evt) setInvitingEvent(evt); }}
-                      disabled={events.length === 0}
-                      title="Create new form from template"
-                      className="h-full px-3 flex items-center justify-center text-gray-300 hover:text-gray-700 hover:bg-gray-50 transition-colors disabled:opacity-30 disabled:cursor-not-allowed">
-                      <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {/* Custom Form */}
-              <div className="bg-white border-2 border-gray-100 rounded-xl overflow-hidden">
-                <div className="flex items-stretch">
-                  <div className="flex-1 p-4 flex items-start gap-3">
-                    <div className="w-8 h-8 rounded-lg bg-gray-200 flex items-center justify-center flex-shrink-0 mt-0.5">
-                      <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-gray-600">
-                        <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
-                      </svg>
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <p className="font-semibold text-gray-900 text-sm mb-0.5">Custom Form</p>
-                      <p className="text-xs text-gray-400 leading-snug">Blank form — add only what you need.</p>
-                    </div>
-                  </div>
-                  <div className="border-l border-gray-100 flex-shrink-0 flex items-center">
-                    <button type="button"
-                      onClick={() => { const evt = events[0]; if (evt) setInvitingEvent(evt); }}
-                      disabled={events.length === 0}
-                      title="Create custom form"
-                      className="h-full px-3 flex items-center justify-center text-gray-300 hover:text-gray-700 hover:bg-gray-50 transition-colors disabled:opacity-30 disabled:cursor-not-allowed">
-                      <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        ) : (
-          /* ── All Events view (Responses tab) ── */
+          {/* ── All Events view ── */}
           <div>
         {/* All Events heading + count */}
         <div className="flex items-center justify-between mb-3">
@@ -860,112 +759,205 @@ export default function Portal() {
             ))
           )}
         </div>)}
-          </div> /* end All Events */
-        )} {/* end portalSection conditional */}
+          </div> {/* end All Events */}
 
-          </div> {/* end Forms column */}
+          </div> {/* end Events column */}
 
-          {/* Responses column — 2/3 */}
+          {/* Right column — 2/3 */}
           <div className="flex-1 min-w-0">
             <div className="bg-white rounded-lg shadow p-6">
-              <div className="flex items-center justify-between mb-5">
-                <h2 className="text-xl font-bold">Responses</h2>
-                {selectedForm && (
-                  <span className="text-sm text-gray-500">{selectedForm.formName} · {selectedForm.eventName}</span>
+              {/* Forms / Responses toggle */}
+              <div className="flex gap-1 mb-5">
+                {(['forms', 'responses'] as const).map(p => (
+                  <button key={p} onClick={() => setRightPanel(p)}
+                    className={`px-3 py-1.5 text-sm font-medium rounded-full transition-colors capitalize ${rightPanel === p ? 'bg-gray-900 text-white' : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100'}`}>
+                    {p.charAt(0).toUpperCase() + p.slice(1)}
+                  </button>
+                ))}
+                {rightPanel === 'responses' && selectedForm && (
+                  <span className="ml-auto text-sm text-gray-500 self-center">{selectedForm.formName} · {selectedForm.eventName}</span>
                 )}
               </div>
 
-              {allFormsList.length === 0 ? (
-                <div className="text-center py-12">
-                  <div className="w-12 h-12 rounded-full bg-gray-100 flex items-center justify-center mx-auto mb-3">
-                    <Mail className="w-5 h-5 text-gray-400" />
+              {rightPanel === 'forms' ? (
+                /* ── All Forms view ── */
+                <div className="space-y-4">
+                  <div className="flex items-baseline gap-3 mb-1">
+                    <h2 className="text-xl font-bold">All Forms</h2>
+                    <span className="text-sm text-gray-500">{allFormsList.length} form{allFormsList.length !== 1 ? 's' : ''}</span>
                   </div>
-                  <p className="text-gray-500 text-sm">No forms yet.</p>
-                  <p className="text-gray-400 text-xs mt-1">Click the mail icon on an event to create a form and collect responses.</p>
-                </div>
-              ) : !selectedForm ? (
-                <div className="text-center py-12">
-                  <p className="text-gray-400 text-sm">Select a form to view responses</p>
-                  <div className="mt-4 flex flex-wrap gap-2 justify-center">
-                    {allFormsList.map(f => (
-                      <button key={f.slug} onClick={() => selectForm(f)}
-                        className="px-3 py-1.5 text-sm border-2 border-gray-200 rounded-full hover:border-gray-900 transition-colors">
-                        {f.formName}
-                      </button>
-                    ))}
+
+                  {/* Your Forms */}
+                  <div className="space-y-2">
+                    <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Your Forms</p>
+                    {allFormsList.length === 0 ? (
+                      <div className="bg-white border-2 border-dashed border-gray-200 rounded-xl p-6 text-center">
+                        <p className="text-sm text-gray-400">No forms yet</p>
+                        <p className="text-xs text-gray-300 mt-1">Click the mail icon on an event to create your first form.</p>
+                      </div>
+                    ) : (
+                      allFormsList.map(f => (
+                        <button key={f.slug} type="button"
+                          onClick={() => { selectForm(f); setRightPanel('responses'); }}
+                          className="w-full text-left bg-white border-2 border-gray-100 rounded-xl p-4 hover:border-gray-300 transition-colors">
+                          <p className="font-semibold text-gray-900 text-sm">{f.formName || 'Untitled Form'}</p>
+                          <p className="text-xs text-gray-400 mt-0.5">{f.eventName}</p>
+                        </button>
+                      ))
+                    )}
                   </div>
-                </div>
-              ) : loadingResponses ? (
-                <div className="flex justify-center py-12">
-                  <div className="w-5 h-5 border-2 border-gray-300 border-t-gray-900 rounded-full animate-spin" />
-                </div>
-              ) : formResponses.length === 0 ? (
-                <div className="text-center py-12">
-                  <p className="text-gray-500 text-sm font-medium">No responses yet</p>
-                  <p className="text-gray-400 text-xs mt-1">Share the form link to start collecting responses.</p>
-                  {user?.username && (
-                    <div className="mt-4 flex items-center gap-2 max-w-sm mx-auto">
-                      <input readOnly
-                        value={`${typeof window !== 'undefined' ? window.location.origin : 'https://lokeet.io'}/${user.username}/form/${selectedForm.slug}`}
-                        className="flex-1 px-3 py-2 border rounded-lg text-xs bg-gray-50 text-gray-600 truncate"
-                      />
-                      <button onClick={(e) => {
-                        const url = `${window.location.origin}/${user?.username}/form/${selectedForm.slug}`;
-                        navigator.clipboard.writeText(url);
-                        const btn = e.currentTarget; const orig = btn.textContent;
-                        btn.textContent = 'Copied!'; setTimeout(() => { btn.textContent = orig; }, 1500);
-                      }} className="flex-shrink-0 px-3 py-2 border-2 border-gray-900 rounded-lg text-xs font-semibold hover:bg-gray-50">Copy</button>
+
+                  {/* Templates */}
+                  <div className="space-y-2">
+                    <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Templates</p>
+                    <div className="bg-white border-2 border-gray-100 rounded-xl overflow-hidden">
+                      <div className="flex items-stretch">
+                        <div className="flex-1 p-4 flex items-start gap-3">
+                          <div className="w-8 h-8 rounded-lg bg-gray-900 flex items-center justify-center flex-shrink-0 mt-0.5">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                              <rect x="3" y="3" width="18" height="18" rx="3"/><line x1="8" y1="8" x2="16" y2="8"/><line x1="8" y1="12" x2="16" y2="12"/><line x1="8" y1="16" x2="12" y2="16"/>
+                            </svg>
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <p className="font-semibold text-gray-900 text-sm mb-0.5">Public Intake Form</p>
+                            <p className="text-xs text-gray-400 leading-snug">Pre-filled with event info and standard name + email fields.</p>
+                          </div>
+                        </div>
+                        <div className="border-l border-gray-100 flex-shrink-0 flex items-center">
+                          <button type="button"
+                            onClick={() => { const evt = events[0]; if (evt) setInvitingEvent(evt); }}
+                            disabled={events.length === 0}
+                            title="Create new form from template"
+                            className="h-full px-3 flex items-center justify-center text-gray-300 hover:text-gray-700 hover:bg-gray-50 transition-colors disabled:opacity-30 disabled:cursor-not-allowed">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                          </button>
+                        </div>
+                      </div>
                     </div>
-                  )}
-                  <div className="mt-4 flex flex-wrap gap-2 justify-center">
-                    {allFormsList.filter(f => f.slug !== selectedForm.slug).map(f => (
-                      <button key={f.slug} onClick={() => selectForm(f)}
-                        className="px-3 py-1.5 text-xs border border-gray-200 rounded-full hover:border-gray-900 transition-colors text-gray-600">
-                        {f.formName}
-                      </button>
-                    ))}
+
+                    {/* Custom Form */}
+                    <div className="bg-white border-2 border-gray-100 rounded-xl overflow-hidden">
+                      <div className="flex items-stretch">
+                        <div className="flex-1 p-4 flex items-start gap-3">
+                          <div className="w-8 h-8 rounded-lg bg-gray-200 flex items-center justify-center flex-shrink-0 mt-0.5">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-gray-600">
+                              <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+                            </svg>
+                          </div>
+                          <div className="flex-1 min-w-0">
+                            <p className="font-semibold text-gray-900 text-sm mb-0.5">Custom Form</p>
+                            <p className="text-xs text-gray-400 leading-snug">Blank form — add only what you need.</p>
+                          </div>
+                        </div>
+                        <div className="border-l border-gray-100 flex-shrink-0 flex items-center">
+                          <button type="button"
+                            onClick={() => { const evt = events[0]; if (evt) setInvitingEvent(evt); }}
+                            disabled={events.length === 0}
+                            title="Create custom form"
+                            className="h-full px-3 flex items-center justify-center text-gray-300 hover:text-gray-700 hover:bg-gray-50 transition-colors disabled:opacity-30 disabled:cursor-not-allowed">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                          </button>
+                        </div>
+                      </div>
+                    </div>
                   </div>
                 </div>
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <thead>
-                      <tr className="border-b border-gray-100">
-                        {formConfig
-                          ? formConfig.fields.filter(f => f.id !== 'hosted_by').map(f => (
-                              <th key={f.id} className="text-left py-2 pr-4 text-xs font-semibold text-gray-500 uppercase tracking-wide whitespace-nowrap">{f.label}</th>
-                            ))
-                          : Object.keys(formResponses[0] || {}).map(k => (
-                              <th key={k} className="text-left py-2 pr-4 text-xs font-semibold text-gray-500 uppercase tracking-wide whitespace-nowrap">{k}</th>
-                            ))
-                        }
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {formResponses.map((row, i) => (
-                        <tr key={i} className="border-b border-gray-50 hover:bg-gray-50 transition-colors">
-                          {formConfig
-                            ? formConfig.fields.filter(f => f.id !== 'hosted_by').map(f => (
-                                <td key={f.id} className="py-2 pr-4 text-gray-700">{row[f.id] || '—'}</td>
-                              ))
-                            : Object.keys(formResponses[0] || {}).map(k => (
-                                <td key={k} className="py-2 pr-4 text-gray-700">{row[k] || '—'}</td>
-                              ))
-                          }
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                  <p className="text-xs text-gray-400 mt-3">{formResponses.length} response{formResponses.length !== 1 ? 's' : ''}</p>
-                  <div className="mt-4 flex flex-wrap gap-2">
-                    {allFormsList.filter(f => f.slug !== selectedForm.slug).map(f => (
-                      <button key={f.slug} onClick={() => selectForm(f)}
-                        className="px-3 py-1.5 text-xs border border-gray-200 rounded-full hover:border-gray-900 transition-colors text-gray-600">
-                        {f.formName}
-                      </button>
-                    ))}
-                  </div>
-                </div>
+                /* ── Responses view ── */
+                <>
+                  {allFormsList.length === 0 ? (
+                    <div className="text-center py-12">
+                      <div className="w-12 h-12 rounded-full bg-gray-100 flex items-center justify-center mx-auto mb-3">
+                        <Mail className="w-5 h-5 text-gray-400" />
+                      </div>
+                      <p className="text-gray-500 text-sm">No forms yet.</p>
+                      <p className="text-gray-400 text-xs mt-1">Click the mail icon on an event to create a form and collect responses.</p>
+                    </div>
+                  ) : !selectedForm ? (
+                    <div className="text-center py-12">
+                      <p className="text-gray-400 text-sm">Select a form to view responses</p>
+                      <div className="mt-4 flex flex-wrap gap-2 justify-center">
+                        {allFormsList.map(f => (
+                          <button key={f.slug} onClick={() => selectForm(f)}
+                            className="px-3 py-1.5 text-sm border-2 border-gray-200 rounded-full hover:border-gray-900 transition-colors">
+                            {f.formName}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : loadingResponses ? (
+                    <div className="flex justify-center py-12">
+                      <div className="w-5 h-5 border-2 border-gray-300 border-t-gray-900 rounded-full animate-spin" />
+                    </div>
+                  ) : formResponses.length === 0 ? (
+                    <div className="text-center py-12">
+                      <p className="text-gray-500 text-sm font-medium">No responses yet</p>
+                      <p className="text-gray-400 text-xs mt-1">Share the form link to start collecting responses.</p>
+                      {user?.username && (
+                        <div className="mt-4 flex items-center gap-2 max-w-sm mx-auto">
+                          <input readOnly
+                            value={`${typeof window !== 'undefined' ? window.location.origin : 'https://lokeet.io'}/${user.username}/form/${selectedForm.slug}`}
+                            className="flex-1 px-3 py-2 border rounded-lg text-xs bg-gray-50 text-gray-600 truncate"
+                          />
+                          <button onClick={(e) => {
+                            const url = `${window.location.origin}/${user?.username}/form/${selectedForm.slug}`;
+                            navigator.clipboard.writeText(url);
+                            const btn = e.currentTarget; const orig = btn.textContent;
+                            btn.textContent = 'Copied!'; setTimeout(() => { btn.textContent = orig; }, 1500);
+                          }} className="flex-shrink-0 px-3 py-2 border-2 border-gray-900 rounded-lg text-xs font-semibold hover:bg-gray-50">Copy</button>
+                        </div>
+                      )}
+                      <div className="mt-4 flex flex-wrap gap-2 justify-center">
+                        {allFormsList.filter(f => f.slug !== selectedForm.slug).map(f => (
+                          <button key={f.slug} onClick={() => selectForm(f)}
+                            className="px-3 py-1.5 text-xs border border-gray-200 rounded-full hover:border-gray-900 transition-colors text-gray-600">
+                            {f.formName}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-sm">
+                        <thead>
+                          <tr className="border-b border-gray-100">
+                            {formConfig
+                              ? formConfig.fields.filter(f => f.id !== 'hosted_by').map(f => (
+                                  <th key={f.id} className="text-left py-2 pr-4 text-xs font-semibold text-gray-500 uppercase tracking-wide whitespace-nowrap">{f.label}</th>
+                                ))
+                              : Object.keys(formResponses[0] || {}).map(k => (
+                                  <th key={k} className="text-left py-2 pr-4 text-xs font-semibold text-gray-500 uppercase tracking-wide whitespace-nowrap">{k}</th>
+                                ))
+                            }
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {formResponses.map((row, i) => (
+                            <tr key={i} className="border-b border-gray-50 hover:bg-gray-50 transition-colors">
+                              {formConfig
+                                ? formConfig.fields.filter(f => f.id !== 'hosted_by').map(f => (
+                                    <td key={f.id} className="py-2 pr-4 text-gray-700">{row[f.id] || '—'}</td>
+                                  ))
+                                : Object.keys(formResponses[0] || {}).map(k => (
+                                    <td key={k} className="py-2 pr-4 text-gray-700">{row[k] || '—'}</td>
+                                  ))
+                              }
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                      <p className="text-xs text-gray-400 mt-3">{formResponses.length} response{formResponses.length !== 1 ? 's' : ''}</p>
+                      <div className="mt-4 flex flex-wrap gap-2">
+                        {allFormsList.filter(f => f.slug !== selectedForm.slug).map(f => (
+                          <button key={f.slug} onClick={() => selectForm(f)}
+                            className="px-3 py-1.5 text-xs border border-gray-200 rounded-full hover:border-gray-900 transition-colors text-gray-600">
+                            {f.formName}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
               )}
             </div>
           </div>
