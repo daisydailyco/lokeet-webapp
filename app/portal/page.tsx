@@ -790,7 +790,6 @@ export default function Portal() {
                     displayName={user?.display_name || user?.username || ''}
                     username={user?.username || ''}
                     allForms={allFormsList}
-                    onSelectForm={(f) => { selectForm(f); setRightPanel('responses'); }}
                   />
                 )
               ) : (
@@ -1497,7 +1496,7 @@ function toSlug(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9\s-]/g, '').trim().replace(/\s+/g, '-').replace(/-+/g, '-').slice(0, 60) || 'form';
 }
 
-function PublicFormBuilder({ event, displayName, username, onClose, startInBuilder, allForms, onSelectForm }: { event: PortalEvent; displayName: string; username: string; onClose?: () => void; startInBuilder?: boolean; allForms?: { eventId: string; eventName: string; slug: string; formName: string }[]; onSelectForm?: (f: { eventId: string; eventName: string; slug: string; formName: string }) => void }) {
+function PublicFormBuilder({ event, displayName, username, onClose, startInBuilder, allForms }: { event: PortalEvent; displayName: string; username: string; onClose?: () => void; startInBuilder?: boolean; allForms?: { eventId: string; eventName: string; slug: string; formName: string }[] }) {
 
   function loadForms(): RsvpFormConfig[] {
     try {
@@ -1520,6 +1519,7 @@ function PublicFormBuilder({ event, displayName, username, onClose, startInBuild
   const [forms, setForms] = useState<RsvpFormConfig[]>(initialForms);
   const [panelView, setPanelView] = useState<'list' | 'detail' | 'builder'>(startInBuilder ? 'builder' : 'list');
   const [activeIdx, setActiveIdx] = useState<number | null>(null);
+  const [crossEventDetailForm, setCrossEventDetailForm] = useState<RsvpFormConfig | null>(null);
   const [showingResponses, setShowingResponses] = useState(false);
   const [responses, setResponses] = useState<Record<string, string>[] | null>(null);
   const [loadingResponses, setLoadingResponses] = useState(false);
@@ -1780,7 +1780,19 @@ function PublicFormBuilder({ event, displayName, username, onClose, startInBuild
             <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">All Forms</p>
             {allForms.map(f => (
               <button key={f.slug} type="button"
-                onClick={() => onSelectForm?.(f)}
+                onClick={() => {
+                  const localIdx = forms.findIndex(f2 => toSlug(f2.formName || '') === f.slug);
+                  if (localIdx >= 0) {
+                    setActiveIdx(localIdx); setCrossEventDetailForm(null);
+                  } else {
+                    try {
+                      const stored = localStorage.getItem(FORMS_LIST_KEY(f.eventId));
+                      const found: RsvpFormConfig | undefined = stored ? (JSON.parse(stored) as RsvpFormConfig[]).find(ef => toSlug(ef.formName || '') === f.slug) : undefined;
+                      if (found) { setCrossEventDetailForm(found); setActiveIdx(null); }
+                    } catch { return; }
+                  }
+                  setShowingResponses(false); setResponses(null); setPanelView('detail');
+                }}
                 className="w-full text-left bg-white border-2 border-gray-100 rounded-xl p-4 hover:border-gray-300 transition-colors">
                 <p className="font-semibold text-gray-900 text-sm">{f.formName || 'Untitled Form'}</p>
                 <p className="text-xs text-gray-400 mt-0.5">{f.eventName}</p>
@@ -1851,8 +1863,8 @@ function PublicFormBuilder({ event, displayName, username, onClose, startInBuild
   }
 
   // ── Detail view ──
-  if (panelView === 'detail' && activeIdx !== null) {
-    const savedForm = forms[activeIdx];
+  if (panelView === 'detail' && (activeIdx !== null || crossEventDetailForm !== null)) {
+    const savedForm = (activeIdx !== null ? forms[activeIdx] : null) ?? crossEventDetailForm!;
     const link = getFormLink(savedForm);
     const visibleFields = savedForm.fields.filter(f => f.id !== 'hosted_by');
 
@@ -1909,7 +1921,7 @@ function PublicFormBuilder({ event, displayName, username, onClose, startInBuild
 
     return (
       <div className="space-y-6">
-        <button type="button" onClick={() => setPanelView('list')}
+        <button type="button" onClick={() => { setPanelView('list'); setCrossEventDetailForm(null); setActiveIdx(null); }}
           className="flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-900 transition-colors">
           <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
           All Forms
