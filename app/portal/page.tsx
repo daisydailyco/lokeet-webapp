@@ -287,9 +287,9 @@ export default function Portal() {
       try {
         const stored = localStorage.getItem(`lokeet_portal_forms_list_${evt.id}`);
         if (stored) {
-          const list = JSON.parse(stored) as { slug: string; name: string }[];
+          const list = JSON.parse(stored) as RsvpFormConfig[];
           for (const f of list) {
-            collected.push({ eventId: evt.id, eventName: evt.name || 'Untitled', slug: f.slug, formName: f.name });
+            collected.push({ eventId: evt.id, eventName: evt.name || 'Untitled', slug: toSlug(f.formName || ''), formName: f.formName });
           }
         }
       } catch {}
