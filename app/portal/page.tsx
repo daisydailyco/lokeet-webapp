@@ -99,6 +99,7 @@ export default function Portal() {
 
   const [rightPanel, setRightPanel] = useState<'forms' | 'responses'>('forms');
   const [rightBuilderEvent, setRightBuilderEvent] = useState<PortalEvent | null>(null);
+  const [rightBuilderStartInBuilder, setRightBuilderStartInBuilder] = useState(false);
   const [portalView, setPortalView] = useState<'list' | 'calendar' | 'map'>('list');
   const [portalCalMonth, setPortalCalMonth] = useState(() => { const d = new Date(); d.setDate(1); d.setHours(0,0,0,0); return d; });
   // Filter state
@@ -786,7 +787,8 @@ export default function Portal() {
                     event={rightBuilderEvent}
                     displayName={user?.display_name || user?.username || ''}
                     username={user?.username || ''}
-                    onClose={() => setRightBuilderEvent(null)}
+                    onClose={() => { setRightBuilderEvent(null); setRightBuilderStartInBuilder(false); }}
+                    startInBuilder={rightBuilderStartInBuilder}
                   />
                 ) : (
                 /* ── All Forms view ── */
@@ -837,7 +839,7 @@ export default function Portal() {
                         </div>
                         <div className="border-l border-gray-100 flex-shrink-0 flex items-center">
                           <button type="button"
-                            onClick={() => { const evt = events[0]; if (evt) setRightBuilderEvent(evt); }}
+                            onClick={() => { const evt = events[0]; if (evt) { setRightBuilderEvent(evt); setRightBuilderStartInBuilder(false); } }}
                             disabled={events.length === 0}
                             title="Edit template"
                             className="h-full px-2 flex items-center justify-center text-gray-300 hover:text-gray-700 hover:bg-gray-50 transition-colors disabled:opacity-30 disabled:cursor-not-allowed">
@@ -847,7 +849,7 @@ export default function Portal() {
                             </svg>
                           </button>
                           <button type="button"
-                            onClick={() => { const evt = events[0]; if (evt) setRightBuilderEvent(evt); }}
+                            onClick={() => { const evt = events[0]; if (evt) { setRightBuilderEvent(evt); setRightBuilderStartInBuilder(true); } }}
                             disabled={events.length === 0}
                             title="Create new form from template"
                             className="h-full px-3 flex items-center justify-center text-gray-300 hover:text-gray-700 hover:bg-gray-50 transition-colors disabled:opacity-30 disabled:cursor-not-allowed">
@@ -873,7 +875,7 @@ export default function Portal() {
                         </div>
                         <div className="border-l border-gray-100 flex-shrink-0 flex items-center">
                           <button type="button"
-                            onClick={() => { const evt = events[0]; if (evt) setRightBuilderEvent(evt); }}
+                            onClick={() => { const evt = events[0]; if (evt) { setRightBuilderEvent(evt); setRightBuilderStartInBuilder(false); } }}
                             disabled={events.length === 0}
                             title="Edit template"
                             className="h-full px-2 flex items-center justify-center text-gray-300 hover:text-gray-700 hover:bg-gray-50 transition-colors disabled:opacity-30 disabled:cursor-not-allowed">
@@ -883,7 +885,7 @@ export default function Portal() {
                             </svg>
                           </button>
                           <button type="button"
-                            onClick={() => { const evt = events[0]; if (evt) setRightBuilderEvent(evt); }}
+                            onClick={() => { const evt = events[0]; if (evt) { setRightBuilderEvent(evt); setRightBuilderStartInBuilder(true); } }}
                             disabled={events.length === 0}
                             title="Create custom form"
                             className="h-full px-3 flex items-center justify-center text-gray-300 hover:text-gray-700 hover:bg-gray-50 transition-colors disabled:opacity-30 disabled:cursor-not-allowed">
@@ -1599,7 +1601,7 @@ function toSlug(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9\s-]/g, '').trim().replace(/\s+/g, '-').replace(/-+/g, '-').slice(0, 60) || 'form';
 }
 
-function PublicFormBuilder({ event, displayName, username, onClose }: { event: PortalEvent; displayName: string; username: string; onClose?: () => void }) {
+function PublicFormBuilder({ event, displayName, username, onClose, startInBuilder }: { event: PortalEvent; displayName: string; username: string; onClose?: () => void; startInBuilder?: boolean }) {
 
   function loadForms(): RsvpFormConfig[] {
     try {
@@ -1620,7 +1622,7 @@ function PublicFormBuilder({ event, displayName, username, onClose }: { event: P
 
   const initialForms = loadForms();
   const [forms, setForms] = useState<RsvpFormConfig[]>(initialForms);
-  const [panelView, setPanelView] = useState<'list' | 'detail' | 'builder'>('list');
+  const [panelView, setPanelView] = useState<'list' | 'detail' | 'builder'>(startInBuilder ? 'builder' : 'list');
   const [activeIdx, setActiveIdx] = useState<number | null>(null);
   const [showingResponses, setShowingResponses] = useState(false);
   const [responses, setResponses] = useState<Record<string, string>[] | null>(null);
@@ -1628,7 +1630,7 @@ function PublicFormBuilder({ event, displayName, username, onClose }: { event: P
   const [copied, setCopied] = useState(false);
 
   // Builder state
-  const [formName, setFormName] = useState('');
+  const [formName, setFormName] = useState(startInBuilder ? (event.name ?? '') : '');
   const [formDescription, setFormDescription] = useState('');
   const [hostedBy, setHostedBy] = useState(displayName);
   const [submitButtonText, setSubmitButtonText] = useState('Request Invite');
