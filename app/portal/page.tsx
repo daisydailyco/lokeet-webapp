@@ -98,6 +98,7 @@ export default function Portal() {
   const [invitingEvent, setInvitingEvent] = useState<PortalEvent | null>(null);
 
   const [rightPanel, setRightPanel] = useState<'forms' | 'responses'>('forms');
+  const [rightBuilderEvent, setRightBuilderEvent] = useState<PortalEvent | null>(null);
   const [portalView, setPortalView] = useState<'list' | 'calendar' | 'map'>('list');
   const [portalCalMonth, setPortalCalMonth] = useState(() => { const d = new Date(); d.setDate(1); d.setHours(0,0,0,0); return d; });
   // Filter state
@@ -780,6 +781,14 @@ export default function Portal() {
               </div>
 
               {rightPanel === 'forms' ? (
+                rightBuilderEvent ? (
+                  <PublicFormBuilder
+                    event={rightBuilderEvent}
+                    displayName={user?.display_name || user?.username || ''}
+                    username={user?.username || ''}
+                    onClose={() => setRightBuilderEvent(null)}
+                  />
+                ) : (
                 /* ── All Forms view ── */
                 <div className="space-y-4">
                   <div className="flex items-baseline gap-3 mb-1">
@@ -798,7 +807,10 @@ export default function Portal() {
                     ) : (
                       allFormsList.map(f => (
                         <button key={f.slug} type="button"
-                          onClick={() => { selectForm(f); setRightPanel('responses'); }}
+                          onClick={() => {
+                            const evt = events.find(e => e.id === f.eventId);
+                            if (evt) { setRightBuilderEvent(evt); }
+                          }}
                           className="w-full text-left bg-white border-2 border-gray-100 rounded-xl p-4 hover:border-gray-300 transition-colors">
                           <p className="font-semibold text-gray-900 text-sm">{f.formName || 'Untitled Form'}</p>
                           <p className="text-xs text-gray-400 mt-0.5">{f.eventName}</p>
@@ -825,7 +837,17 @@ export default function Portal() {
                         </div>
                         <div className="border-l border-gray-100 flex-shrink-0 flex items-center">
                           <button type="button"
-                            onClick={() => { const evt = events[0]; if (evt) setInvitingEvent(evt); }}
+                            onClick={() => { const evt = events[0]; if (evt) setRightBuilderEvent(evt); }}
+                            disabled={events.length === 0}
+                            title="Edit template"
+                            className="h-full px-2 flex items-center justify-center text-gray-300 hover:text-gray-700 hover:bg-gray-50 transition-colors disabled:opacity-30 disabled:cursor-not-allowed">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                              <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
+                              <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
+                            </svg>
+                          </button>
+                          <button type="button"
+                            onClick={() => { const evt = events[0]; if (evt) setRightBuilderEvent(evt); }}
                             disabled={events.length === 0}
                             title="Create new form from template"
                             className="h-full px-3 flex items-center justify-center text-gray-300 hover:text-gray-700 hover:bg-gray-50 transition-colors disabled:opacity-30 disabled:cursor-not-allowed">
@@ -851,7 +873,17 @@ export default function Portal() {
                         </div>
                         <div className="border-l border-gray-100 flex-shrink-0 flex items-center">
                           <button type="button"
-                            onClick={() => { const evt = events[0]; if (evt) setInvitingEvent(evt); }}
+                            onClick={() => { const evt = events[0]; if (evt) setRightBuilderEvent(evt); }}
+                            disabled={events.length === 0}
+                            title="Edit template"
+                            className="h-full px-2 flex items-center justify-center text-gray-300 hover:text-gray-700 hover:bg-gray-50 transition-colors disabled:opacity-30 disabled:cursor-not-allowed">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                              <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
+                              <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
+                            </svg>
+                          </button>
+                          <button type="button"
+                            onClick={() => { const evt = events[0]; if (evt) setRightBuilderEvent(evt); }}
                             disabled={events.length === 0}
                             title="Create custom form"
                             className="h-full px-3 flex items-center justify-center text-gray-300 hover:text-gray-700 hover:bg-gray-50 transition-colors disabled:opacity-30 disabled:cursor-not-allowed">
@@ -862,6 +894,7 @@ export default function Portal() {
                     </div>
                   </div>
                 </div>
+                )
               ) : (
                 /* ── Responses view ── */
                 <>
@@ -1566,7 +1599,7 @@ function toSlug(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9\s-]/g, '').trim().replace(/\s+/g, '-').replace(/-+/g, '-').slice(0, 60) || 'form';
 }
 
-function PublicFormBuilder({ event, displayName, username }: { event: PortalEvent; displayName: string; username: string }) {
+function PublicFormBuilder({ event, displayName, username, onClose }: { event: PortalEvent; displayName: string; username: string; onClose?: () => void }) {
 
   function loadForms(): RsvpFormConfig[] {
     try {
@@ -1821,6 +1854,13 @@ function PublicFormBuilder({ event, displayName, username }: { event: PortalEven
   if (panelView === 'list') {
     return (
       <div className="space-y-5">
+        {onClose && (
+          <button type="button" onClick={onClose}
+            className="flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-900 transition-colors">
+            <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+            All Forms
+          </button>
+        )}
         {forms.length > 0 && (
           <div className="space-y-2">
             <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Your Forms</p>
