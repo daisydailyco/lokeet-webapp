@@ -616,10 +616,10 @@ export default function Portal() {
 
       {/* Main */}
       <main className="container mx-auto px-4 py-8">
-        <div className="flex gap-6 items-start">
+        <div className="flex flex-col lg:flex-row gap-6 items-start">
 
           {/* Events column — 1/3 */}
-          <div className="w-1/3 min-w-0 flex-shrink-0">
+          <div className="w-full lg:w-1/3 min-w-0 flex-shrink-0">
 
           {/* ── All Events view ── */}
           <div>
@@ -764,7 +764,7 @@ export default function Portal() {
           </div> {/* end Events column */}
 
           {/* Right column — 2/3 */}
-          <div className="flex-1 min-w-0">
+          <div className="w-full lg:flex-1 min-w-0">
             <div className="bg-white rounded-lg shadow p-6">
               {/* Forms / Responses toggle */}
               <div className="flex gap-1 mb-5">
