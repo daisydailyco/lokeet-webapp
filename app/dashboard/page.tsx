@@ -82,6 +82,7 @@ export default function Dashboard() {
     requestAnimationFrame(() => requestAnimationFrame(() => setNavTransition(true)));
   }, []);
   const [showSortMenu, setShowSortMenu] = useState(false);
+  const [showMobileFilters, setShowMobileFilters] = useState(false);
   const [showDateMenu, setShowDateMenu] = useState(false);
   const dateMenuRef = useRef<HTMLDivElement>(null);
   const sortMenuRef = useRef<HTMLDivElement>(null);
@@ -592,8 +593,26 @@ export default function Dashboard() {
           <div className="flex flex-col gap-2">
             {/* Pill filter row */}
             <div className="flex items-center gap-2">
-              <span className="text-xs text-gray-400 flex-shrink-0">Showing:</span>
-              <div className="filter-scroll flex-1 overflow-x-auto flex items-center gap-2">
+              {/* Mobile: Filters toggle button */}
+              <button
+                type="button"
+                onClick={() => setShowMobileFilters(p => !p)}
+                className={`sm:hidden flex items-center gap-1.5 px-3 py-1.5 border rounded-lg text-sm hover:bg-gray-50 transition-colors ${showMobileFilters ? 'border-gray-900 bg-gray-100' : ''}`}
+              >
+                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <line x1="4" y1="6" x2="20" y2="6"/><line x1="8" y1="12" x2="20" y2="12"/><line x1="12" y1="18" x2="20" y2="18"/>
+                </svg>
+                <span className="text-xs font-medium">Filters</span>
+                <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                  {showMobileFilters ? <polyline points="18 15 12 9 6 15"/> : <polyline points="6 9 12 15 18 9"/>}
+                </svg>
+              </button>
+
+              {/* Desktop: "Showing:" label */}
+              <span className="hidden sm:block text-xs text-gray-400 flex-shrink-0">Showing:</span>
+
+              {/* Desktop pills (hidden on mobile) */}
+              <div className="hidden sm:flex filter-scroll flex-1 overflow-x-auto items-center gap-2">
 
                   <DeletableSelect
                     value={cityFilter}
@@ -641,7 +660,7 @@ export default function Dashboard() {
                   })}
 
               </div>{/* end scrollable pills */}
-            <div className="flex gap-2 items-center flex-shrink-0">
+            <div className="flex gap-2 items-center flex-shrink-0 ml-auto sm:ml-0">
             {/* Calendar / date popup */}
             <div ref={dateMenuRef} className="relative">
               <button
@@ -814,6 +833,58 @@ export default function Dashboard() {
             </div>
             </div>
             </div>{/* end pill row */}
+
+            {/* Mobile filter panel */}
+            {showMobileFilters && (
+              <div className="sm:hidden mt-2 space-y-2 pb-1">
+                <DeletableSelect
+                  square={true}
+                  value={cityFilter}
+                  onChange={setCityFilter}
+                  defaultLabel="All Cities"
+                  options={displayCities.map(c => ({ value: c, label: c, deletable: customCities.includes(c) }))}
+                  onDelete={(c) => { setCustomCities(p => p.filter(x => x !== c)); if (cityFilter === c) setCityFilter('all'); }}
+                  addNewLabel="+ Add new city…"
+                  onAddNew={() => { setShowCityInput(true); setShowCategoryInput(false); setShowTagInput(false); setShowCustomFieldInput(null); }}
+                />
+                <DeletableSelect
+                  square={true}
+                  value={eventTypeFilter}
+                  onChange={(v) => { setEventTypeFilter(v); setTagFilter('all'); }}
+                  defaultLabel="All Categories"
+                  options={displayCategories.map(t => ({ value: t, label: t, deletable: customCategories.includes(t) }))}
+                  onDelete={handleDeleteCategory}
+                  deleteWarning={getCategoryDeleteWarning}
+                  addNewLabel="+ Add new category…"
+                  onAddNew={() => { setShowCategoryInput(true); setShowCityInput(false); setShowTagInput(false); setShowCustomFieldInput(null); }}
+                />
+                <DeletableSelect
+                  square={true}
+                  value={tagFilter}
+                  onChange={setTagFilter}
+                  defaultLabel="All Tags"
+                  options={displayTags.map(t => ({ value: t, label: t, deletable: customTags.includes(t) }))}
+                  onDelete={(t) => { setCustomTags(p => p.filter(x => x !== t)); if (tagFilter === t) setTagFilter('all'); }}
+                  addNewLabel="+ Add new tag…"
+                  onAddNew={() => { setShowTagInput(true); setShowCityInput(false); setShowCategoryInput(false); setShowCustomFieldInput(null); }}
+                />
+                {customFields.map(field => {
+                  const savedVals = Object.values(saveCustomData).map(d => d[field.name]).filter(Boolean);
+                  const opts = Array.from(new Set([...(field.options || []), ...savedVals]));
+                  return (
+                    <DeletableSelect key={field.id}
+                      square={true}
+                      value={customFieldFilters[field.name] || 'all'}
+                      onChange={(v) => setCustomFieldFilters(prev => ({ ...prev, [field.name]: v }))}
+                      defaultLabel={`All ${field.name}`}
+                      options={opts.map(v => ({ value: v, label: v }))}
+                      addNewLabel={`+ Add new ${field.name.toLowerCase()}…`}
+                      onAddNew={() => { setShowCustomFieldInput(field.id); setNewCustomFieldVal(''); setShowCityInput(false); setShowCategoryInput(false); setShowTagInput(false); }}
+                    />
+                  );
+                })}
+              </div>
+            )}
 
             {/* Row 2: add-new inputs — appears below without shifting Row 1 */}
             {showCityInput && (
