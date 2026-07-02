@@ -1007,12 +1007,12 @@ export default function Dashboard() {
               <div className="sm:hidden mt-2 pb-2 space-y-2">
                 <button type="button"
                   onClick={() => { setShowNewSaveModal(true); setActiveMobilePanel(null); }}
-                  className="w-full px-4 py-3 text-left text-sm font-semibold bg-white border-2 border-gray-900 rounded-xl hover:bg-gray-50 transition-colors">
+                  className="w-full px-4 py-3 text-left text-sm bg-white border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors">
                   + New Save
                 </button>
                 <button type="button"
                   onClick={() => { setShowNewEventModal(true); setActiveMobilePanel(null); }}
-                  className="w-full px-4 py-3 text-left text-sm font-semibold bg-white border-2 border-gray-900 rounded-xl hover:bg-gray-50 transition-colors">
+                  className="w-full px-4 py-3 text-left text-sm bg-white border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors">
                   + New Event
                 </button>
               </div>
