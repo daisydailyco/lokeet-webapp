@@ -962,6 +962,7 @@ export default function Dashboard() {
                   onUpdateCustomFields={(fields) => persistCustomFields(fields)}
                   categoryByTag={categoryByTag}
                   mobileTop={0}
+                  inline={true}
                 />
               </div>
             )}
@@ -2005,7 +2006,7 @@ function EditFiltersPopup({
   onAddCity, onAddCategory, onAddTag,
   onSave, onClose,
   customFields, onUpdateCustomFields,
-  getCategoryWarning, categoryByTag, mobileTop,
+  getCategoryWarning, categoryByTag, mobileTop, inline,
 }: {
   cities: string[]; categories: string[]; tags: string[];
   customCities: string[]; customCategories: string[]; customTags: string[];
@@ -2018,6 +2019,7 @@ function EditFiltersPopup({
   getCategoryWarning?: (v: string) => string | null;
   categoryByTag?: Record<string, string[]>;
   mobileTop?: number;
+  inline?: boolean;
 }) {
   const [localCities, setLocalCities] = useState([...cities]);
   const [localCategories, setLocalCategories] = useState([...categories]);
@@ -2031,12 +2033,13 @@ function EditFiltersPopup({
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (inline) return;
     function handle(e: MouseEvent) {
       if (ref.current && !ref.current.contains(e.target as Node)) { onSave(localCities, localCategories, localTags); onUpdateCustomFields(localCustomFields); onClose(); }
     }
     document.addEventListener('mousedown', handle);
     return () => document.removeEventListener('mousedown', handle);
-  }, [localCities, localCategories, localTags, localCustomFields, onSave, onUpdateCustomFields, onClose]);
+  }, [inline, localCities, localCategories, localTags, localCustomFields, onSave, onUpdateCustomFields, onClose]);
 
 
   function requestDelete(section: 'city' | 'cat' | 'tag', value: string) {
@@ -2205,7 +2208,7 @@ function EditFiltersPopup({
 
   return (
     <div ref={ref}
-      className="fixed left-1/2 -translate-x-1/2 w-[90vw] max-h-[70vh] overflow-y-auto sm:absolute sm:left-auto sm:translate-x-0 sm:right-0 sm:top-11 sm:w-[380px] sm:max-h-[calc(100vh-5rem)] bg-white border border-gray-200 rounded-xl shadow-xl z-30 p-4"
+      className={inline ? "relative w-full bg-white border border-gray-200 rounded-xl p-4 max-h-[60vh] overflow-y-auto" : "fixed left-1/2 -translate-x-1/2 w-[90vw] max-h-[70vh] overflow-y-auto sm:absolute sm:left-auto sm:translate-x-0 sm:right-0 sm:top-11 sm:w-[380px] sm:max-h-[calc(100vh-5rem)] bg-white border border-gray-200 rounded-xl shadow-xl z-30 p-4"}
       style={typeof window !== 'undefined' && window.innerWidth < 640 && mobileTop ? { top: mobileTop } : undefined}
     >
       <div className="flex items-center justify-between mb-4">
