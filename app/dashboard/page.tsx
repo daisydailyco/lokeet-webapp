@@ -591,8 +591,9 @@ export default function Dashboard() {
         <div className="container mx-auto px-4 py-2">
           <div className="flex flex-col gap-2">
             {/* Pill filter row */}
-            <div className="flex flex-wrap gap-2 items-center">
+            <div className="flex items-center gap-2">
               <span className="text-xs text-gray-400 flex-shrink-0">Showing:</span>
+              <div className="filter-scroll flex-1 overflow-x-auto flex items-center gap-2">
 
                   <DeletableSelect
                     value={cityFilter}
@@ -639,7 +640,8 @@ export default function Dashboard() {
                     );
                   })}
 
-            <div className="flex gap-2 items-center ml-auto flex-shrink-0">
+              </div>{/* end scrollable pills */}
+            <div className="flex gap-2 items-center flex-shrink-0">
             {/* Calendar / date popup */}
             <div ref={dateMenuRef} className="relative">
               <button
