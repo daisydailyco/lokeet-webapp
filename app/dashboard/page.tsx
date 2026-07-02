@@ -83,7 +83,7 @@ export default function Dashboard() {
   }, []);
   const [showSortMenu, setShowSortMenu] = useState(false);
   const [showMobileFilters, setShowMobileFilters] = useState(false);
-  const [activeMobilePanel, setActiveMobilePanel] = useState<'date' | 'editfilters' | 'sort' | null>(null);
+  const [activeMobilePanel, setActiveMobilePanel] = useState<'date' | 'editfilters' | 'sort' | 'new' | null>(null);
   const [showDateMenu, setShowDateMenu] = useState(false);
   const dateMenuRef = useRef<HTMLDivElement>(null);
   const sortMenuRef = useRef<HTMLDivElement>(null);
@@ -840,7 +840,14 @@ export default function Dashboard() {
             {/* + New dropdown */}
             <div ref={newMenuRef} className="relative flex-shrink-0">
               <button
-                onClick={() => setShowNewMenu(p => !p)}
+                onClick={() => {
+                  if (isMobile()) {
+                    setActiveMobilePanel(p => p === 'new' ? null : 'new');
+                    setShowMobileFilters(false);
+                  } else {
+                    setShowNewMenu(p => !p);
+                  }
+                }}
                 className={`bg-white text-gray-900 font-semibold px-4 py-1.5 rounded-full hover:bg-gray-50 transition-colors duration-300 border-2 border-gray-900 text-xs${saves.length === 0 ? ' new-save-pulse' : ''}`}
               >
                 + New
@@ -992,6 +999,22 @@ export default function Dashboard() {
                     ))}
                   </div>
                 </div>
+              </div>
+            )}
+
+            {/* Mobile new panel */}
+            {activeMobilePanel === 'new' && (
+              <div className="sm:hidden mt-2 pb-2 space-y-2">
+                <button type="button"
+                  onClick={() => { setShowNewSaveModal(true); setActiveMobilePanel(null); }}
+                  className="w-full px-4 py-3 text-left text-sm font-semibold bg-white border-2 border-gray-900 rounded-xl hover:bg-gray-50 transition-colors">
+                  + New Save
+                </button>
+                <button type="button"
+                  onClick={() => { setShowNewEventModal(true); setActiveMobilePanel(null); }}
+                  className="w-full px-4 py-3 text-left text-sm font-semibold bg-white border-2 border-gray-900 rounded-xl hover:bg-gray-50 transition-colors">
+                  + New Event
+                </button>
               </div>
             )}
 
