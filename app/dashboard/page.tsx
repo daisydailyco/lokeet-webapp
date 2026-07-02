@@ -690,7 +690,6 @@ export default function Dashboard() {
                   className="fixed left-1/2 -translate-x-1/2 w-[90vw] sm:absolute sm:left-auto sm:translate-x-0 sm:right-0 sm:top-11 sm:w-auto sm:min-w-[300px] bg-white border border-gray-200 rounded-xl shadow-xl z-30 p-4"
                   style={isMobile() ? { top: dateMenuTop } : undefined}
                 >
-                  <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">Date range</p>
                   <div className="mb-4">
                     <DateRangePicker
                       startDate={customDateFrom}
@@ -703,7 +702,7 @@ export default function Dashboard() {
                       }}
                     />
                   </div>
-                  <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">Quick select</p>
+                  <p className="text-xs text-gray-400 mb-2">Quick select</p>
                   <div className="flex flex-wrap gap-1.5">
                     {[
                       { value: 'today',    label: 'Today' },
@@ -715,7 +714,7 @@ export default function Dashboard() {
                     ].map(opt => (
                       <button key={opt.value} type="button"
                         onClick={() => applyQuickDate(opt.value)}
-                        className={`px-3 py-1 rounded-full text-xs border transition-colors ${activeQuickDate === opt.value ? 'border-gray-900 bg-gray-100 font-semibold' : 'border-gray-200 hover:bg-gray-50'}`}>
+                        className={`px-3 py-1.5 rounded-lg text-sm border transition-colors ${activeQuickDate === opt.value ? 'border-gray-900 bg-gray-100 font-medium' : 'border-gray-200 hover:bg-gray-50'}`}>
                         {opt.label}
                       </button>
                     ))}
@@ -798,7 +797,7 @@ export default function Dashboard() {
                   style={isMobile() ? { top: sortMenuTop } : undefined}
                 >
                   {/* Sort by */}
-                  <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">Sort by</p>
+                  <p className="text-xs text-gray-400 mb-2">Sort by</p>
                   <div className="flex gap-2 mb-4">
                     {(['date', 'category', 'name'] as const).map(opt => (
                       <button key={opt} type="button" onClick={() => setSortBy(opt)}
@@ -809,7 +808,7 @@ export default function Dashboard() {
                   </div>
 
                   {/* Order */}
-                  <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">Order</p>
+                  <p className="text-xs text-gray-400 mb-2">Order</p>
                   <div className="flex gap-2 mb-4">
                     {(['asc', 'desc'] as const).map(opt => (
                       <button key={opt} type="button" onClick={() => setSortDirection(opt)}
@@ -930,7 +929,7 @@ export default function Dashboard() {
                   endDate={customDateTo}
                   onChange={(start, end) => { setCustomDateFrom(start); setCustomDateTo(end); setDateFilter('all'); setActiveQuickDate(''); }}
                 />
-                <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Quick select</p>
+                <p className="text-xs text-gray-400">Quick select</p>
                 <div className="flex flex-wrap gap-1.5">
                   {[
                     { value: 'today', label: 'Today' },
@@ -942,7 +941,7 @@ export default function Dashboard() {
                   ].map(opt => (
                     <button key={opt.value} type="button"
                       onClick={() => applyQuickDate(opt.value)}
-                      className={`px-3 py-1 rounded-full text-xs border transition-colors ${activeQuickDate === opt.value ? 'border-gray-900 bg-gray-100 font-semibold' : 'border-gray-200 hover:bg-gray-50'}`}>
+                      className={`px-3 py-1.5 rounded-lg text-sm border transition-colors ${activeQuickDate === opt.value ? 'border-gray-900 bg-gray-100 font-medium' : 'border-gray-200 hover:bg-gray-50'}`}>
                       {opt.label}
                     </button>
                   ))}
@@ -978,7 +977,7 @@ export default function Dashboard() {
             {activeMobilePanel === 'sort' && (
               <div className="sm:hidden mt-2 pb-2 space-y-3">
                 <div>
-                  <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">Sort by</p>
+                  <p className="text-xs text-gray-400 mb-2">Sort by</p>
                   <div className="flex gap-2">
                     {(['date', 'category', 'name'] as const).map(opt => (
                       <button key={opt} type="button" onClick={() => setSortBy(opt)}
@@ -989,7 +988,7 @@ export default function Dashboard() {
                   </div>
                 </div>
                 <div>
-                  <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">Order</p>
+                  <p className="text-xs text-gray-400 mb-2">Order</p>
                   <div className="flex gap-2">
                     {(['asc', 'desc'] as const).map(opt => (
                       <button key={opt} type="button" onClick={() => setSortDirection(opt)}
@@ -1742,7 +1741,7 @@ export default function Dashboard() {
               </p>
               {/* Link box */}
               <div className="bg-gray-50 border border-gray-200 rounded-xl p-4 mb-4">
-                <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">Share Link</p>
+                <p className="text-xs text-gray-400 mb-2">Share Link</p>
                 <p className="text-sm text-gray-800 break-all">{shareCategoryResult.url}</p>
               </div>
               <button
@@ -1981,7 +1980,7 @@ function DeletableSelect({ value, onChange, options, onDelete, defaultLabel, def
           {(optionGroups ?? [{ label: '', options }]).filter(g => g.options.length > 0).map((group, gi) => (
             <div key={group.label || gi}>
               {group.label && (
-                <div className="px-4 py-1 text-[10px] font-semibold text-gray-400 uppercase tracking-wide bg-gray-50 border-t border-gray-100 first:border-t-0">
+                <div className="px-4 py-1 text-[10px] text-gray-400 bg-gray-50 border-t border-gray-100 first:border-t-0">
                   {group.label}
                 </div>
               )}
@@ -2118,7 +2117,7 @@ function EditFiltersPopup({
               className="text-gray-400 hover:text-gray-700 transition-colors text-xs font-bold w-3 text-left">
               {isCollapsed ? '>' : '˅'}
             </button>
-            <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">
+            <p className="text-xs text-gray-400">
               {field.name}{isCollapsed ? '…' : ''}
             </p>
             {!isCollapsed && <>
@@ -2179,7 +2178,7 @@ function EditFiltersPopup({
             className="text-gray-400 hover:text-gray-700 transition-colors text-xs font-bold w-3 text-left">
             {isCollapsed ? '>' : '˅'}
           </button>
-          <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">
+          <p className="text-xs text-gray-400">
             {title}{isCollapsed ? '…' : ''}
           </p>
           {!isCollapsed && <>
@@ -2738,7 +2737,7 @@ function SaveModal({ existingSave, onClose, onSave, sharedCities = [], sharedCat
             {/* Custom fields */}
             {customFields && customFields.length > 0 && (
               <div className="flex flex-col gap-3 border-t border-gray-100 pt-4">
-                <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Custom Fields</p>
+                <p className="text-xs text-gray-400">Custom Fields</p>
                 {customFields.map(field => (
                   <div key={field.id}>
                     <label className="block text-sm font-medium mb-1">{field.name}</label>
