@@ -83,6 +83,7 @@ export default function Dashboard() {
   }, []);
   const [showSortMenu, setShowSortMenu] = useState(false);
   const [showMobileFilters, setShowMobileFilters] = useState(false);
+  const [activeMobilePanel, setActiveMobilePanel] = useState<'date' | 'editfilters' | 'sort' | null>(null);
   const [showDateMenu, setShowDateMenu] = useState(false);
   const dateMenuRef = useRef<HTMLDivElement>(null);
   const sortMenuRef = useRef<HTMLDivElement>(null);
@@ -596,7 +597,7 @@ export default function Dashboard() {
               {/* Mobile: Filters toggle button */}
               <button
                 type="button"
-                onClick={() => setShowMobileFilters(p => !p)}
+                onClick={() => { setShowMobileFilters(p => !p); setActiveMobilePanel(null); }}
                 className={`sm:hidden flex items-center gap-1.5 px-3 py-1.5 border rounded-lg text-sm hover:bg-gray-50 transition-colors ${showMobileFilters ? 'border-gray-900 bg-gray-100' : ''}`}
               >
                 <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -665,8 +666,17 @@ export default function Dashboard() {
             <div ref={dateMenuRef} className="relative">
               <button
                 type="button"
-                onClick={() => { if (dateMenuRef.current) setDateMenuTop(dateMenuRef.current.getBoundingClientRect().bottom + 4); setShowDateMenu(prev => !prev); setShowSortMenu(false); }}
-                className={`p-2 border rounded-lg hover:bg-gray-50 transition-colors ${(dateFilter !== 'all' || customDateFrom || customDateTo) ? 'border-gray-900 bg-gray-100' : ''}`}
+                onClick={() => {
+                  if (isMobile()) {
+                    setActiveMobilePanel(p => p === 'date' ? null : 'date');
+                    setShowMobileFilters(false);
+                  } else {
+                    if (dateMenuRef.current) setDateMenuTop(dateMenuRef.current.getBoundingClientRect().bottom + 4);
+                    setShowDateMenu(prev => !prev);
+                    setShowSortMenu(false);
+                  }
+                }}
+                className={`p-2 border rounded-lg hover:bg-gray-50 transition-colors ${(dateFilter !== 'all' || customDateFrom || customDateTo) || activeMobilePanel === 'date' ? 'border-gray-900 bg-gray-100' : ''}`}
                 title="Filter by date"
               >
                 <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -718,8 +728,18 @@ export default function Dashboard() {
             <div ref={editFiltersWrapRef} className="relative">
               <button
                 type="button"
-                onClick={() => { if (editFiltersWrapRef.current) setEditFiltersTop(editFiltersWrapRef.current.getBoundingClientRect().bottom + 4); setShowEditFilters(prev => !prev); setShowDateMenu(false); setShowSortMenu(false); }}
-                className={`p-2 border rounded-lg hover:bg-gray-50 transition-colors ${showEditFilters ? 'border-gray-900 bg-gray-100' : ''}`}
+                onClick={() => {
+                  if (isMobile()) {
+                    setActiveMobilePanel(p => p === 'editfilters' ? null : 'editfilters');
+                    setShowMobileFilters(false);
+                  } else {
+                    if (editFiltersWrapRef.current) setEditFiltersTop(editFiltersWrapRef.current.getBoundingClientRect().bottom + 4);
+                    setShowEditFilters(prev => !prev);
+                    setShowDateMenu(false);
+                    setShowSortMenu(false);
+                  }
+                }}
+                className={`p-2 border rounded-lg hover:bg-gray-50 transition-colors ${showEditFilters || activeMobilePanel === 'editfilters' ? 'border-gray-900 bg-gray-100' : ''}`}
                 title="Edit Filters"
               >
                 <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -753,8 +773,17 @@ export default function Dashboard() {
             <div ref={sortMenuRef} className="relative">
               <button
                 type="button"
-                onClick={() => { if (sortMenuRef.current) setSortMenuTop(sortMenuRef.current.getBoundingClientRect().bottom + 4); setShowSortMenu(prev => !prev); setShowDateMenu(false); }}
-                className="p-2 border rounded-lg hover:bg-gray-50 transition-colors"
+                onClick={() => {
+                  if (isMobile()) {
+                    setActiveMobilePanel(p => p === 'sort' ? null : 'sort');
+                    setShowMobileFilters(false);
+                  } else {
+                    if (sortMenuRef.current) setSortMenuTop(sortMenuRef.current.getBoundingClientRect().bottom + 4);
+                    setShowSortMenu(prev => !prev);
+                    setShowDateMenu(false);
+                  }
+                }}
+                className={`p-2 border rounded-lg hover:bg-gray-50 transition-colors ${activeMobilePanel === 'sort' ? 'border-gray-900 bg-gray-100' : ''}`}
                 title="Sort & more filters"
               >
                 <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -883,6 +912,85 @@ export default function Dashboard() {
                     />
                   );
                 })}
+              </div>
+            )}
+
+            {/* Mobile date panel */}
+            {activeMobilePanel === 'date' && (
+              <div className="sm:hidden mt-2 pb-2 space-y-3">
+                <DateRangePicker
+                  startDate={customDateFrom}
+                  endDate={customDateTo}
+                  onChange={(start, end) => { setCustomDateFrom(start); setCustomDateTo(end); setDateFilter('all'); setActiveQuickDate(''); }}
+                />
+                <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Quick select</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    { value: 'today', label: 'Today' },
+                    { value: 'weekend', label: 'This Weekend' },
+                    { value: 'week', label: 'This Week' },
+                    { value: 'month', label: 'This Month' },
+                    { value: 'upcoming', label: 'Upcoming' },
+                    { value: 'past', label: 'Previous' },
+                  ].map(opt => (
+                    <button key={opt.value} type="button"
+                      onClick={() => applyQuickDate(opt.value)}
+                      className={`px-3 py-1 rounded-full text-xs border transition-colors ${activeQuickDate === opt.value ? 'border-gray-900 bg-gray-100 font-semibold' : 'border-gray-200 hover:bg-gray-50'}`}>
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Mobile edit-filters panel */}
+            {activeMobilePanel === 'editfilters' && (
+              <div className="sm:hidden mt-2 pb-2">
+                <EditFiltersPopup
+                  cities={displayCities} categories={displayCategories} tags={displayTags}
+                  customCities={customCities} customCategories={customCategories} customTags={customTags}
+                  onDeleteCity={(v) => { setCustomCities(p => p.filter(x => x !== v)); if (cityFilter === v) setCityFilter('all'); }}
+                  onDeleteCategory={handleDeleteCategory}
+                  getCategoryWarning={getCategoryDeleteWarning}
+                  onDeleteTag={(v) => { setCustomTags(p => p.filter(x => x !== v)); if (tagFilter === v) setTagFilter('all'); }}
+                  onAddCity={(v) => setCustomCities(p => [...p, v])}
+                  onAddCategory={(v) => setCustomCategories(p => [...p, v])}
+                  onAddTag={(v) => setCustomTags(p => [...p, v])}
+                  onSave={(cities, categories, tags) => { setManagedCityOrder(cities); setManagedCategoryOrder(categories); setManagedTagOrder(tags); }}
+                  onClose={() => setActiveMobilePanel(null)}
+                  customFields={customFields}
+                  onUpdateCustomFields={(fields) => persistCustomFields(fields)}
+                  categoryByTag={categoryByTag}
+                  mobileTop={0}
+                />
+              </div>
+            )}
+
+            {/* Mobile sort panel */}
+            {activeMobilePanel === 'sort' && (
+              <div className="sm:hidden mt-2 pb-2 space-y-3">
+                <div>
+                  <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">Sort by</p>
+                  <div className="flex gap-2">
+                    {(['date', 'category', 'name'] as const).map(opt => (
+                      <button key={opt} type="button" onClick={() => setSortBy(opt)}
+                        className={`flex-1 px-3 py-1.5 rounded-lg text-sm border transition-colors ${sortBy === opt ? 'border-gray-900 bg-gray-100 font-semibold' : 'border-gray-200 hover:bg-gray-50'}`}>
+                        {opt.charAt(0).toUpperCase() + opt.slice(1)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">Order</p>
+                  <div className="flex gap-2">
+                    {(['asc', 'desc'] as const).map(opt => (
+                      <button key={opt} type="button" onClick={() => setSortDirection(opt)}
+                        className={`flex-1 px-3 py-1.5 rounded-lg text-sm border transition-colors ${sortDirection === opt ? 'border-gray-900 bg-gray-100 font-semibold' : 'border-gray-200 hover:bg-gray-50'}`}>
+                        {opt === 'asc' ? '↑ Ascending' : '↓ Descending'}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               </div>
             )}
 
