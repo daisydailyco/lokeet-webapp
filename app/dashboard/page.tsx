@@ -2433,6 +2433,35 @@ function SaveModal({ existingSave, onClose, onSave, sharedCities = [], sharedCat
     return results;
   }
 
+  // Picking a recurrence pattern (re)generates the extra-date rows below, but
+  // only once the user actually touches it — not on mount — so opening Edit
+  // on an existing multi-day save doesn't clobber its already-saved extra
+  // dates before anyone interacts with anything.
+  const skipRecurrenceEffect = useRef(true);
+  useEffect(() => {
+    if (skipRecurrenceEffect.current) {
+      skipRecurrenceEffect.current = false;
+      return;
+    }
+    if (recurrence.preset === 'none') return;
+    setFormData(prev => ({ ...prev, event_extra_dates: computeRecurringDates() }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [recurrence]);
+
+  function addExtraDateRow() {
+    setFormData(prev => ({ ...prev, event_extra_dates: [...(prev.event_extra_dates || []), ''] }));
+  }
+  function updateExtraDateRow(index: number, value: string) {
+    setFormData(prev => {
+      const next = [...(prev.event_extra_dates || [])];
+      next[index] = value;
+      return { ...prev, event_extra_dates: next };
+    });
+  }
+  function removeExtraDateRow(index: number) {
+    setFormData(prev => ({ ...prev, event_extra_dates: (prev.event_extra_dates || []).filter((_, i) => i !== index) }));
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setSaving(true);
@@ -2440,7 +2469,7 @@ function SaveModal({ existingSave, onClose, onSave, sharedCities = [], sharedCat
     const cleaned: SaveFormData = {
       ...formData,
       event_end_date: formData.event_end_date || undefined,
-      event_extra_dates: computeRecurringDates(),
+      event_extra_dates: (formData.event_extra_dates || []).filter(Boolean),
       customFieldValues: Object.keys(customFieldValues).length > 0 ? customFieldValues : undefined,
     };
     try {
@@ -2699,6 +2728,30 @@ function SaveModal({ existingSave, onClose, onSave, sharedCities = [], sharedCat
                 </label>
               </div>
             )}
+
+            {/* Standalone extra days, e.g. added one at a time via the extension */}
+            <div>
+              <label className="block text-sm font-medium mb-1">Extra days (standalone dates)</label>
+              {(formData.event_extra_dates || []).length > 0 && (
+                <div className="flex flex-col gap-2 mb-2">
+                  {(formData.event_extra_dates || []).map((d, i) => (
+                    <div key={i} className="flex gap-2">
+                      <input type="date" value={d}
+                        onChange={(e) => updateExtraDateRow(i, e.target.value)}
+                        className="flex-1 px-4 py-2 border rounded-lg text-sm focus:ring-2 focus:ring-[#42a746] focus:border-transparent" />
+                      <button type="button" onClick={() => removeExtraDateRow(i)} title="Remove this day"
+                        className="px-3 border rounded-lg text-gray-500 hover:text-red-600 hover:border-red-300 transition-colors">
+                        ×
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <button type="button" onClick={addExtraDateRow}
+                className="w-full px-4 py-2 border border-dashed border-gray-300 rounded-lg text-sm font-medium text-gray-600 hover:border-gray-400 hover:text-gray-900 transition-colors">
+                + Add another day
+              </button>
+            </div>
 
             {/* URL — auto-fills platform + author */}
             <div>
