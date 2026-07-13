@@ -317,6 +317,24 @@ export function InvitePanel({ event, onClose, displayName, username }: { event: 
 
 const FORMS_LIST_KEY = (eventId: string) => `lokeet_portal_forms_list_${eventId}`;
 const TEMPLATE_KEY = (type: 'public-intake' | 'custom') => `lokeet_template_${type}`;
+const USER_TEMPLATES_KEY = 'lokeet_portal_user_templates';
+
+type UserTemplate = {
+  id: string;
+  templateName: string;
+  templateDescription: string;
+  formName: string;
+  description: string;
+  hostedBy: string;
+  nameFieldLabel: string;
+  submitButtonText: string;
+  confirmationHeader: string;
+  confirmationSubheader: string;
+  confirmationSignature: string;
+  customFields: { id: string; label: string; required: boolean; type: string; options?: string[] }[];
+  includeNameField: boolean;
+  includeEmailField: boolean;
+};
 
 function toSlug(name: string): string {
   return name.toLowerCase().replace(/[^a-z0-9\s-]/g, '').trim().replace(/\s+/g, '-').replace(/-+/g, '-').slice(0, 60) || 'form';
@@ -341,6 +359,13 @@ function PublicFormBuilder({ event, displayName, username }: { event: PortalEven
     } catch { return []; }
   }
 
+  function loadUserTemplates(): UserTemplate[] {
+    try {
+      const stored = localStorage.getItem(USER_TEMPLATES_KEY);
+      return stored ? JSON.parse(stored) : [];
+    } catch { return []; }
+  }
+
   const initialForms = loadForms();
   const [forms, setForms] = useState<RsvpFormConfig[]>(initialForms);
   const [panelView, setPanelView] = useState<'list' | 'detail' | 'builder'>('list');
@@ -349,6 +374,28 @@ function PublicFormBuilder({ event, displayName, username }: { event: PortalEven
   const [responses, setResponses] = useState<Record<string, string>[] | null>(null);
   const [loadingResponses, setLoadingResponses] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [userTemplates, setUserTemplates] = useState<UserTemplate[]>(loadUserTemplates());
+  const [openFormMenuIdx, setOpenFormMenuIdx] = useState<number | null>(null);
+  const [formMenuStyle, setFormMenuStyle] = useState<React.CSSProperties>({});
+  const formMenuRefs = useRef<Record<number, HTMLDivElement | null>>({});
+  const [pendingDeleteForm, setPendingDeleteForm] = useState<{ idx: number; name: string } | null>(null);
+  const [openTemplateMenuKey, setOpenTemplateMenuKey] = useState<string | null>(null);
+  const [templateMenuStyle, setTemplateMenuStyle] = useState<React.CSSProperties>({});
+  const templateMenuRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const [pendingDeleteTemplate, setPendingDeleteTemplate] = useState<{ key: string; kind: 'public-intake' | 'user'; name: string } | null>(null);
+  const [collapsedSections, setCollapsedSections] = useState<{ templates: boolean; yourForms: boolean }>({ templates: false, yourForms: false });
+  const [formResponseCounts, setFormResponseCounts] = useState<Record<string, number>>({});
+
+  useEffect(() => {
+    let cancelled = false;
+    forms.forEach(f => {
+      const slug = toSlug(f.formName || event.name || 'form');
+      api.getPortalFormResponses(slug).then(res => {
+        if (!cancelled) setFormResponseCounts(prev => ({ ...prev, [slug]: res.length }));
+      });
+    });
+    return () => { cancelled = true; };
+  }, [forms, event.name]);
 
   // Builder state
   const [formName, setFormName] = useState('');
@@ -379,10 +426,154 @@ function PublicFormBuilder({ event, displayName, username }: { event: PortalEven
   const [includeEmailField, setIncludeEmailField] = useState(true);
   const [isEditingTemplate, setIsEditingTemplate] = useState(false);
   const [editingTemplateType, setEditingTemplateType] = useState<'public-intake' | 'custom' | null>(null);
+  const [editingUserTemplateId, setEditingUserTemplateId] = useState<string | null>(null);
   const [templateName, setTemplateName] = useState('');
   const [templateDescription, setTemplateDescription] = useState('');
 
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://lokeet.io';
+
+  useEffect(() => {
+    function handle(e: MouseEvent) {
+      if (openFormMenuIdx === null) return;
+      const el = formMenuRefs.current[openFormMenuIdx];
+      if (el && !el.contains(e.target as Node)) setOpenFormMenuIdx(null);
+    }
+    document.addEventListener('mousedown', handle);
+    return () => document.removeEventListener('mousedown', handle);
+  }, [openFormMenuIdx]);
+
+  function handleDeleteForm(idx: number) {
+    const next = forms.filter((_, i) => i !== idx);
+    setForms(next);
+    try { localStorage.setItem(FORMS_LIST_KEY(event.id), JSON.stringify(next)); } catch {}
+  }
+
+  useEffect(() => {
+    function handle(e: MouseEvent) {
+      if (openTemplateMenuKey === null) return;
+      const el = templateMenuRefs.current[openTemplateMenuKey];
+      if (el && !el.contains(e.target as Node)) setOpenTemplateMenuKey(null);
+    }
+    document.addEventListener('mousedown', handle);
+    return () => document.removeEventListener('mousedown', handle);
+  }, [openTemplateMenuKey]);
+
+  function persistUserTemplates(list: UserTemplate[]) {
+    setUserTemplates(list);
+    try { localStorage.setItem(USER_TEMPLATES_KEY, JSON.stringify(list)); } catch {}
+  }
+
+  function handleDeleteUserTemplate(id: string) {
+    persistUserTemplates(userTemplates.filter(t => t.id !== id));
+  }
+
+  function duplicateTemplate(t: { kind: 'public-intake' | 'user'; tpl?: UserTemplate }, id: string) {
+    if (t.kind === 'user' && t.tpl) {
+      const copy: UserTemplate = { ...t.tpl, id, templateName: `${t.tpl.templateName || t.tpl.formName || 'Untitled Template'} (Copy)` };
+      persistUserTemplates([...userTemplates, copy]);
+      return;
+    }
+    const saved = (() => { try { const r = localStorage.getItem(TEMPLATE_KEY('public-intake')); return r ? JSON.parse(r) : null; } catch { return null; } })();
+    const copy: UserTemplate = {
+      id,
+      templateName: 'Public Intake Form (Copy)',
+      templateDescription: saved?.templateDescription ?? '',
+      formName: saved?.formName ?? '',
+      description: saved?.description ?? '',
+      hostedBy: saved?.hostedBy ?? displayName,
+      nameFieldLabel: saved?.nameFieldLabel ?? 'Full Name',
+      submitButtonText: saved?.submitButtonText ?? 'Request Invite',
+      confirmationHeader: saved?.confirmationHeader ?? "You're on the list!",
+      confirmationSubheader: saved?.confirmationSubheader ?? "Thank you for your interest! We'll be in touch soon.",
+      confirmationSignature: saved?.confirmationSignature ?? (displayName ? `Hosted by ${displayName}` : ''),
+      customFields: saved?.customFields ?? [],
+      includeNameField: true,
+      includeEmailField: true,
+    };
+    persistUserTemplates([...userTemplates, copy]);
+  }
+
+  function saveFormAsTemplate(idx: number, id: string) {
+    const f = forms[idx];
+    if (!f) return;
+    const hasName = f.fields.some(x => x.id === 'name');
+    const hasEmail = f.fields.some(x => x.id === 'email');
+    const newTemplate: UserTemplate = {
+      id,
+      templateName: f.formName || 'Untitled Template',
+      templateDescription: f.description ?? '',
+      formName: f.formName,
+      description: f.description ?? '',
+      hostedBy: f.hostedBy,
+      nameFieldLabel: f.nameFieldLabel,
+      submitButtonText: f.submitButtonText ?? 'Request Invite',
+      confirmationHeader: f.confirmationHeader,
+      confirmationSubheader: f.confirmationSubheader,
+      confirmationSignature: f.confirmationSignature,
+      customFields: f.fields.filter(x => !['name', 'email', 'hosted_by'].includes(x.id)).map(x => ({ ...x, type: x.type ?? 'text' })),
+      includeNameField: hasName,
+      includeEmailField: hasEmail,
+    };
+    persistUserTemplates([...userTemplates, newTemplate]);
+  }
+
+  function openUserTemplateBuilder(tpl: UserTemplate) {
+    setFormName(tpl.formName ?? '');
+    setFormDescription(tpl.description ?? '');
+    setHostedBy(tpl.hostedBy ?? '');
+    setNameFieldLabel(tpl.nameFieldLabel ?? 'Full Name');
+    setSubmitButtonText(tpl.submitButtonText ?? '');
+    setConfirmationHeader(tpl.confirmationHeader ?? '');
+    setConfirmationSubheader(tpl.confirmationSubheader ?? '');
+    setConfirmationSignature(tpl.confirmationSignature ?? '');
+    setCustomFields(tpl.customFields ?? []);
+    setIncludeNameField(tpl.includeNameField ?? true);
+    setIncludeEmailField(tpl.includeEmailField ?? true);
+    setIsCustomMode(!(tpl.includeNameField ?? true) || !(tpl.includeEmailField ?? true));
+    setIsEditingTemplate(false);
+    setEditingTemplateType(null);
+    setEditingUserTemplateId(null);
+    setBuilderStep('fields');
+    setAddingField(false);
+    setEditingFieldIdx(null);
+    setEditingNameLabel(false);
+    setNewFieldLabel('');
+    setNewFieldType('text');
+    setNewFieldOptions(['Yes', 'No']);
+    setNewOptionDraft('');
+    setActiveIdx(null);
+    setPanelView('builder');
+  }
+
+  function openEditUserTemplate(tpl: UserTemplate) {
+    setTemplateName(tpl.templateName ?? '');
+    setTemplateDescription(tpl.templateDescription ?? '');
+    setFormName(tpl.formName ?? '');
+    setFormDescription(tpl.description ?? '');
+    setHostedBy(tpl.hostedBy ?? '');
+    setNameFieldLabel(tpl.nameFieldLabel ?? 'Full Name');
+    setSubmitButtonText(tpl.submitButtonText ?? '');
+    setConfirmationHeader(tpl.confirmationHeader ?? '');
+    setConfirmationSubheader(tpl.confirmationSubheader ?? '');
+    setConfirmationSignature(tpl.confirmationSignature ?? '');
+    setCustomFields(tpl.customFields ?? []);
+    setIncludeNameField(tpl.includeNameField ?? true);
+    setIncludeEmailField(tpl.includeEmailField ?? true);
+    setIsCustomMode(!(tpl.includeNameField ?? true) || !(tpl.includeEmailField ?? true));
+    setIsEditingTemplate(true);
+    setEditingTemplateType(null);
+    setEditingUserTemplateId(tpl.id);
+    setBuilderStep('fields');
+    setAddingField(false);
+    setEditingFieldIdx(null);
+    setEditingNameLabel(false);
+    setNewFieldLabel('');
+    setNewFieldType('text');
+    setNewFieldOptions(['Yes', 'No']);
+    setNewOptionDraft('');
+    setActiveIdx(null);
+    setPanelView('builder');
+  }
 
   function getFormLink(f: RsvpFormConfig): string {
     const slug = toSlug(f.formName || event.name || 'form');
@@ -424,6 +615,7 @@ function PublicFormBuilder({ event, displayName, username }: { event: PortalEven
     }
     setIsEditingTemplate(false);
     setEditingTemplateType(null);
+    setEditingUserTemplateId(null);
     setBuilderStep('fields');
     setAddingField(false);
     setEditingFieldIdx(null);
@@ -433,6 +625,38 @@ function PublicFormBuilder({ event, displayName, username }: { event: PortalEven
     setNewFieldOptions(['Yes', 'No']);
     setNewOptionDraft('');
     setActiveIdx(idx);
+    setPanelView('builder');
+  }
+
+  function duplicateForm(idx: number) {
+    const f = forms[idx];
+    if (!f) return;
+    setFormName(f.formName ? `${f.formName} (Copy)` : '');
+    setFormDescription(f.description ?? '');
+    setHostedBy(f.hostedBy);
+    setNameFieldLabel(f.nameFieldLabel);
+    setSubmitButtonText(f.submitButtonText ?? 'Request Invite');
+    setConfirmationHeader(f.confirmationHeader);
+    setConfirmationSubheader(f.confirmationSubheader);
+    setConfirmationSignature(f.confirmationSignature);
+    setCustomFields(f.fields.filter(x => !['name', 'email', 'hosted_by'].includes(x.id)).map(x => ({ ...x, type: x.type ?? 'text' })));
+    const hasName = f.fields.some(x => x.id === 'name');
+    const hasEmail = f.fields.some(x => x.id === 'email');
+    setIncludeNameField(hasName);
+    setIncludeEmailField(hasEmail);
+    setIsCustomMode(!hasName || !hasEmail);
+    setIsEditingTemplate(false);
+    setEditingTemplateType(null);
+    setEditingUserTemplateId(null);
+    setBuilderStep('fields');
+    setAddingField(false);
+    setEditingFieldIdx(null);
+    setEditingNameLabel(false);
+    setNewFieldLabel('');
+    setNewFieldType('text');
+    setNewFieldOptions(['Yes', 'No']);
+    setNewOptionDraft('');
+    setActiveIdx(null);
     setPanelView('builder');
   }
 
@@ -452,6 +676,7 @@ function PublicFormBuilder({ event, displayName, username }: { event: PortalEven
     setIsCustomMode(true);
     setIsEditingTemplate(false);
     setEditingTemplateType(null);
+    setEditingUserTemplateId(null);
     setBuilderStep('fields');
     setAddingField(false);
     setEditingFieldIdx(null);
@@ -483,6 +708,7 @@ function PublicFormBuilder({ event, displayName, username }: { event: PortalEven
     setIsCustomMode(isCustom);
     setIsEditingTemplate(true);
     setEditingTemplateType(type);
+    setEditingUserTemplateId(null);
     setBuilderStep('fields');
     setAddingField(false);
     setEditingFieldIdx(null);
@@ -496,7 +722,7 @@ function PublicFormBuilder({ event, displayName, username }: { event: PortalEven
   }
 
   function saveTemplate() {
-    if (!editingTemplateType) return;
+    if (!editingTemplateType && !editingUserTemplateId) return;
     const data = {
       templateName,
       templateDescription,
@@ -512,9 +738,14 @@ function PublicFormBuilder({ event, displayName, username }: { event: PortalEven
       includeNameField,
       includeEmailField,
     };
-    localStorage.setItem(TEMPLATE_KEY(editingTemplateType), JSON.stringify(data));
+    if (editingTemplateType) {
+      localStorage.setItem(TEMPLATE_KEY(editingTemplateType), JSON.stringify(data));
+    } else if (editingUserTemplateId) {
+      persistUserTemplates(userTemplates.map(t => t.id === editingUserTemplateId ? { ...data, id: editingUserTemplateId } : t));
+    }
     setIsEditingTemplate(false);
     setEditingTemplateType(null);
+    setEditingUserTemplateId(null);
     setPanelView('list');
   }
 
@@ -573,83 +804,195 @@ function PublicFormBuilder({ event, displayName, username }: { event: PortalEven
     setAddingField(false);
   }
 
+  // Templates section: Custom Form is always pinned first; Public Intake Form + any
+  // user-saved templates are merged and sorted alphabetically after it.
+  const otherTemplates: { key: string; name: string; description: string; kind: 'public-intake' | 'user'; tpl?: UserTemplate }[] = [
+    { key: 'public-intake', name: 'Public Intake Form', description: 'Pre-filled with event info and standard name + email fields.', kind: 'public-intake' as const },
+    ...userTemplates.map(t => ({ key: t.id, name: t.templateName || t.formName || 'Untitled Template', description: t.templateDescription || 'Reusable form template.', kind: 'user' as const, tpl: t })),
+  ].sort((a, b) => a.name.localeCompare(b.name));
+
   // ── List view ──
   if (panelView === 'list') {
     return (
       <div className="space-y-5">
-        {forms.length > 0 && (
-          <div className="space-y-2">
-            <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Your Forms</p>
-            {forms.map((f, i) => (
-              <button key={i} type="button"
-                onClick={() => { setActiveIdx(i); setShowingResponses(false); setResponses(null); setPanelView('detail'); }}
-                className="w-full text-left bg-white border-2 border-gray-100 rounded-xl p-4 hover:border-gray-300 transition-colors">
-                <p className="font-semibold text-gray-900 text-sm">{f.formName || 'Untitled Form'}</p>
-                <p className="text-xs text-gray-400 mt-0.5">
-                  {f.fields.filter(x => x.id !== 'hosted_by').length} fields · Created {new Date(f.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
-                </p>
-              </button>
-            ))}
-          </div>
-        )}
-
         <div className="space-y-2">
-          <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">Templates</p>
+          <div className="flex items-center gap-1.5">
+            <button type="button" onClick={() => setCollapsedSections(p => ({ ...p, templates: !p.templates }))}
+              className="text-gray-400 hover:text-gray-700 transition-colors text-xs font-bold w-3 text-left">
+              {collapsedSections.templates ? '>' : '˅'}
+            </button>
+            <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">
+              Templates{collapsedSections.templates ? '…' : ''}
+            </p>
+          </div>
 
-          {/* Public Intake Form template */}
+          {!collapsedSections.templates && <>
+          {/* Custom Form template */}
           <div className="bg-white border-2 border-gray-100 rounded-xl overflow-hidden">
-            <div className="flex items-stretch">
-              <div className="flex-1 p-4 flex items-start gap-3">
-                <div className="w-8 h-8 rounded-lg bg-gray-900 flex items-center justify-center flex-shrink-0 mt-0.5">
-                  <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <div className="p-4 flex items-start gap-3">
+              <button type="button" onClick={() => openCustomBuilder()} title="Create new form"
+                className="w-8 h-8 rounded-lg bg-gray-200 hover:bg-gray-300 flex items-center justify-center flex-shrink-0 mt-0.5 transition-colors">
+                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-gray-600">
+                  <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
+                </svg>
+              </button>
+              <div className="flex-1 min-w-0">
+                <p className="font-semibold text-gray-900 text-sm mb-0.5">Custom Form</p>
+                <p className="text-xs text-gray-400 leading-snug">Blank form — add only what you need. All fields optional and removable.</p>
+              </div>
+            </div>
+          </div>
+
+          {/* Public Intake Form + user-saved templates, alphabetical */}
+          {otherTemplates.map(t => (
+            <div key={t.key} className="bg-white border-2 border-gray-100 rounded-xl overflow-hidden">
+              <div className="p-4 flex items-start gap-3">
+                <div ref={(el) => { templateMenuRefs.current[t.key] = el; }} className="relative flex-shrink-0 h-8 flex items-center justify-center">
+                  <button type="button" onClick={() => {
+                    if (openTemplateMenuKey !== t.key) {
+                      const rect = templateMenuRefs.current[t.key]?.getBoundingClientRect();
+                      if (rect) setTemplateMenuStyle({ position: 'fixed', top: rect.bottom + 4, left: rect.left, zIndex: 200 });
+                    }
+                    setOpenTemplateMenuKey(p => p === t.key ? null : t.key);
+                  }} title="More options"
+                    className="text-gray-400 hover:text-gray-700 transition">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                  </button>
+                  {openTemplateMenuKey === t.key && (
+                    <div style={templateMenuStyle} className="bg-white border border-gray-200 rounded-lg shadow-lg py-1 w-40">
+                      <button type="button" onClick={() => {
+                        setOpenTemplateMenuKey(null);
+                        if (t.kind === 'public-intake') openEditTemplate('public-intake'); else openEditUserTemplate(t.tpl!);
+                      }}
+                        className="w-full text-left px-3 py-2 text-sm text-gray-700 hover:bg-gray-50 transition-colors">
+                        Edit Template
+                      </button>
+                      <button type="button" onClick={() => { duplicateTemplate(t, `tpl_${Date.now()}`); setOpenTemplateMenuKey(null); }}
+                        className="w-full text-left px-3 py-2 text-sm text-gray-700 hover:bg-gray-50 transition-colors">
+                        Duplicate Template
+                      </button>
+                      <button type="button" onClick={() => {
+                        setOpenTemplateMenuKey(null);
+                        if (t.kind === 'public-intake') openBuilder(null); else openUserTemplateBuilder(t.tpl!);
+                      }}
+                        className="w-full text-left px-3 py-2 text-sm text-gray-700 hover:bg-gray-50 transition-colors">
+                        Create New Form
+                      </button>
+                      {t.kind === 'user' && (
+                        <button type="button" onClick={() => {
+                          setOpenTemplateMenuKey(null);
+                          setPendingDeleteTemplate({ key: t.key, kind: t.kind, name: t.name });
+                        }}
+                          className="w-full text-left px-3 py-2 text-sm text-red-500 hover:bg-red-50 transition-colors">
+                          Delete Template
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+                <div className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 mt-0.5 ${t.kind === 'public-intake' ? 'bg-gray-900' : 'bg-gray-200'}`}>
+                  <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={t.kind === 'public-intake' ? 'white' : 'currentColor'} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={t.kind === 'public-intake' ? '' : 'text-gray-600'}>
                     <rect x="3" y="3" width="18" height="18" rx="3"/><line x1="8" y1="8" x2="16" y2="8"/><line x1="8" y1="12" x2="16" y2="12"/><line x1="8" y1="16" x2="12" y2="16"/>
                   </svg>
                 </div>
                 <div className="flex-1 min-w-0">
-                  <p className="font-semibold text-gray-900 text-sm mb-0.5">Public Intake Form</p>
-                  <p className="text-xs text-gray-400 leading-snug">Pre-filled with event info and standard name + email fields.</p>
+                  <p className="font-semibold text-gray-900 text-sm mb-0.5">{t.name}</p>
+                  <p className="text-xs text-gray-400 leading-snug">{t.description}</p>
                 </div>
-              </div>
-              <div className="border-l border-gray-100 flex-shrink-0 flex flex-col">
-                <button type="button" onClick={() => openBuilder(null)} title="Create new form"
-                  className="flex-1 px-3 flex items-center justify-center text-gray-300 hover:text-gray-700 hover:bg-gray-50 transition-colors border-b border-gray-100">
-                  <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                </button>
-                <button type="button" onClick={() => openEditTemplate('public-intake')} title="Edit template"
-                  className="flex-1 px-3 flex items-center justify-center text-gray-300 hover:text-gray-600 hover:bg-gray-50 transition-colors">
-                  <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-                </button>
               </div>
             </div>
-          </div>
-
-          {/* Custom Form template */}
-          <div className="bg-white border-2 border-gray-100 rounded-xl overflow-hidden">
-            <div className="flex items-stretch">
-              <div className="flex-1 p-4 flex items-start gap-3">
-                <div className="w-8 h-8 rounded-lg bg-gray-200 flex items-center justify-center flex-shrink-0 mt-0.5">
-                  <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-gray-600">
-                    <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
-                  </svg>
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="font-semibold text-gray-900 text-sm mb-0.5">Custom Form</p>
-                  <p className="text-xs text-gray-400 leading-snug">Blank form — add only what you need. All fields optional and removable.</p>
-                </div>
-              </div>
-              <div className="border-l border-gray-100 flex-shrink-0 flex flex-col">
-                <button type="button" onClick={() => openCustomBuilder()} title="Create new form"
-                  className="flex-1 px-3 flex items-center justify-center text-gray-300 hover:text-gray-700 hover:bg-gray-50 transition-colors border-b border-gray-100">
-                  <svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                </button>
-                <button type="button" onClick={() => openEditTemplate('custom')} title="Edit template"
-                  className="flex-1 px-3 flex items-center justify-center text-gray-300 hover:text-gray-600 hover:bg-gray-50 transition-colors">
-                  <svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-                </button>
-              </div>
-            </div>
-          </div>
+          ))}
+          </>}
         </div>
+
+        {pendingDeleteTemplate && (
+          <DeleteConfirmPopup
+            itemName={pendingDeleteTemplate.name}
+            onConfirm={() => { handleDeleteUserTemplate(pendingDeleteTemplate.key); setPendingDeleteTemplate(null); }}
+            onCancel={() => setPendingDeleteTemplate(null)}
+          />
+        )}
+
+        {forms.length > 0 && (
+          <div className="space-y-2">
+            <div className="flex items-center gap-1.5">
+              <button type="button" onClick={() => setCollapsedSections(p => ({ ...p, yourForms: !p.yourForms }))}
+                className="text-gray-400 hover:text-gray-700 transition-colors text-xs font-bold w-3 text-left">
+                {collapsedSections.yourForms ? '>' : '˅'}
+              </button>
+              <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide">
+                Your Forms{collapsedSections.yourForms ? '…' : ''}
+              </p>
+            </div>
+            {!collapsedSections.yourForms && forms.map((f, i) => (
+              <div key={i} className="bg-white border-2 border-gray-100 rounded-xl overflow-hidden hover:border-gray-300 transition-colors">
+                <div className="p-4 flex items-start gap-3">
+                  <div ref={(el) => { formMenuRefs.current[i] = el; }} className="relative flex-shrink-0 h-8 flex items-center justify-center">
+                    <button type="button" onClick={() => {
+                      if (openFormMenuIdx !== i) {
+                        const rect = formMenuRefs.current[i]?.getBoundingClientRect();
+                        if (rect) setFormMenuStyle({ position: 'fixed', top: rect.bottom + 4, left: rect.left, zIndex: 200 });
+                      }
+                      setOpenFormMenuIdx(p => p === i ? null : i);
+                    }} title="More options"
+                      className="text-gray-400 hover:text-gray-700 transition">
+                      <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                    </button>
+                    {openFormMenuIdx === i && (
+                      <div style={formMenuStyle} className="bg-white border border-gray-200 rounded-lg shadow-lg py-1 w-40">
+                        <button type="button" onClick={() => { openBuilder(i); setOpenFormMenuIdx(null); }}
+                          className="w-full text-left px-3 py-2 text-sm text-gray-700 hover:bg-gray-50 transition-colors">
+                          Edit Form
+                        </button>
+                        <button type="button" onClick={() => { duplicateForm(i); setOpenFormMenuIdx(null); }}
+                          className="w-full text-left px-3 py-2 text-sm text-gray-700 hover:bg-gray-50 transition-colors">
+                          Duplicate Form
+                        </button>
+                        <button type="button" onClick={() => { saveFormAsTemplate(i, `tpl_${Date.now()}`); setOpenFormMenuIdx(null); }}
+                          className="w-full text-left px-3 py-2 text-sm text-gray-700 hover:bg-gray-50 transition-colors">
+                          Save as Template
+                        </button>
+                        <button type="button" onClick={() => {
+                          setOpenFormMenuIdx(null);
+                          const name = f.formName || 'Untitled Form';
+                          if (typeof window !== 'undefined' && localStorage.getItem(DELETE_PREF_KEY) === 'true') {
+                            handleDeleteForm(i);
+                          } else {
+                            setPendingDeleteForm({ idx: i, name });
+                          }
+                        }}
+                          className="w-full text-left px-3 py-2 text-sm text-red-500 hover:bg-red-50 transition-colors">
+                          Delete Form
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  <div className="w-8 h-8 rounded-lg bg-gray-200 flex items-center justify-center flex-shrink-0 mt-0.5">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-gray-600">
+                      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>
+                    </svg>
+                  </div>
+                  <button type="button"
+                    onClick={() => { setActiveIdx(i); setShowingResponses(false); setResponses(null); setPanelView('detail'); }}
+                    className="flex-1 min-w-0 text-left">
+                    <p className="font-semibold text-gray-900 text-sm">{f.formName || 'Untitled Form'}</p>
+                    <p className="text-xs text-gray-400 mt-0.5">
+                      Created {new Date(f.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} · {f.fields.filter(x => x.id !== 'hosted_by').length} fields · {formResponseCounts[toSlug(f.formName || event.name || 'form')] ?? '…'} responses
+                    </p>
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {pendingDeleteForm && (
+          <DeleteConfirmPopup
+            itemName={pendingDeleteForm.name}
+            onConfirm={() => { handleDeleteForm(pendingDeleteForm.idx); setPendingDeleteForm(null); }}
+            onCancel={() => setPendingDeleteForm(null)}
+          />
+        )}
       </div>
     );
   }
@@ -719,13 +1062,31 @@ function PublicFormBuilder({ event, displayName, username }: { event: PortalEven
           All Forms
         </button>
 
-        <div className="bg-gray-50 border border-gray-100 rounded-xl p-4 flex items-start gap-3">
-          <div className="w-6 h-6 rounded-full bg-gray-900 flex items-center justify-center flex-shrink-0 mt-0.5">
-            <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+        <div className="bg-gray-50 border border-gray-100 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-start gap-3 min-w-0">
+            <div className="w-6 h-6 rounded-full bg-gray-900 flex items-center justify-center flex-shrink-0 mt-0.5">
+              <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+            </div>
+            <div className="min-w-0">
+              <p className="font-semibold text-gray-900 text-sm">{savedForm.formName || 'Your form'} is live</p>
+              <p className="text-xs text-gray-600 mt-0.5">Hosted by {savedForm.hostedBy || 'you'} · Share the link below.</p>
+            </div>
           </div>
-          <div>
-            <p className="font-semibold text-gray-900 text-sm">{savedForm.formName || 'Your form'} is live</p>
-            <p className="text-xs text-gray-600 mt-0.5">Hosted by {savedForm.hostedBy || 'you'} · Share the link below.</p>
+          <div className="flex gap-2 flex-shrink-0">
+            <button type="button" onClick={() => openBuilder(activeIdx)}
+              className="flex-shrink-0 px-4 py-2.5 rounded-lg border-2 border-gray-900 text-sm font-semibold hover:bg-gray-50 transition-colors">Edit Form</button>
+            <button type="button" onClick={async () => {
+              setShowingResponses(true);
+              setLoadingResponses(true);
+              setResponses(null);
+              const slug = toSlug(savedForm.formName || event.name || 'form');
+              const data = await api.getPortalFormResponses(slug);
+              setResponses(data);
+              setLoadingResponses(false);
+            }}
+              className="flex-shrink-0 px-4 py-2.5 rounded-lg border-2 border-gray-900 text-sm font-semibold hover:bg-gray-50 transition-colors">
+              View Responses
+            </button>
           </div>
         </div>
 
@@ -737,6 +1098,15 @@ function PublicFormBuilder({ event, displayName, username }: { event: PortalEven
               className={`flex-shrink-0 px-4 py-2.5 rounded-lg border-2 text-sm font-semibold transition-colors ${copied ? 'border-gray-900 text-gray-900 bg-gray-50' : 'border-gray-900 hover:bg-gray-50'}`}>
               {copied ? 'Copied!' : 'Copy'}
             </button>
+            <a href={link} target="_blank" rel="noopener noreferrer"
+              className="flex-shrink-0 px-4 py-2.5 rounded-lg border-2 border-gray-900 text-sm font-semibold hover:bg-gray-50 transition-colors flex items-center gap-1.5">
+              Open
+              <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
+                <polyline points="15 3 21 3 21 9"/>
+                <line x1="10" y1="14" x2="21" y2="3"/>
+              </svg>
+            </a>
           </div>
         </div>
 
@@ -753,23 +1123,6 @@ function PublicFormBuilder({ event, displayName, username }: { event: PortalEven
             ))}
           </div>
         </div>
-
-        <div className="flex gap-3 pt-2">
-          <button type="button" onClick={() => openBuilder(activeIdx)}
-            className="flex-1 py-2.5 border rounded-lg text-sm hover:bg-gray-50 transition-colors">Edit Form</button>
-          <button type="button" onClick={async () => {
-            setShowingResponses(true);
-            setLoadingResponses(true);
-            setResponses(null);
-            const slug = toSlug(savedForm.formName || event.name || 'form');
-            const data = await api.getPortalFormResponses(slug);
-            setResponses(data);
-            setLoadingResponses(false);
-          }}
-            className="flex-1 py-2.5 border-2 border-gray-900 rounded-lg text-sm font-semibold hover:bg-gray-50 transition-colors">
-            View Responses
-          </button>
-        </div>
       </div>
     );
   }
@@ -779,7 +1132,7 @@ function PublicFormBuilder({ event, displayName, username }: { event: PortalEven
     return (
       <div className="space-y-5">
         <div className="flex items-center justify-between">
-          <button type="button" onClick={() => { if (isEditingTemplate) { setIsEditingTemplate(false); setEditingTemplateType(null); } setPanelView(activeIdx !== null ? 'detail' : 'list'); }}
+          <button type="button" onClick={() => { if (isEditingTemplate) { setIsEditingTemplate(false); setEditingTemplateType(null); setEditingUserTemplateId(null); } setPanelView(activeIdx !== null ? 'detail' : 'list'); }}
             className="flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-900 transition-colors">
             <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
             {isEditingTemplate ? 'Cancel' : activeIdx !== null ? 'Back to Form' : 'All Forms'}

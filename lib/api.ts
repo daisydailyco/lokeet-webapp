@@ -448,6 +448,18 @@ class LokeetAPI {
     } catch { return { success: false }; }
   }
 
+  async submitUninstallFeedback(reason: string, details?: string): Promise<{ success: boolean }> {
+    try {
+      const res = await fetch(`${API_BASE}/uninstall-feedback`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason, details }),
+      });
+      if (!res.ok) return { success: false };
+      return await res.json();
+    } catch { return { success: false }; }
+  }
+
   // Helper methods
   isAuthenticated(): boolean {
     return !!this.getItem('lokeet_session');

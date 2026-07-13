@@ -540,7 +540,7 @@ export default function Dashboard() {
       <header className="bg-white border-b border-black/10 sticky top-0 z-30">
         <div className="container mx-auto px-4 py-4">
           <div className="flex items-center justify-between">
-            <span className="text-3xl font-bold">Lokeet</span>
+            <span className="text-3xl font-bold">{user?.display_name || 'Lokeet'}</span>
 
             <div className="flex items-center gap-4">
               <div className={`overflow-hidden whitespace-nowrap ${navTransition ? 'transition-all duration-300 ease-in-out' : ''} ${showNavMenu ? 'max-w-xs opacity-100' : 'max-w-0 opacity-0'}`}>
@@ -1358,17 +1358,6 @@ export default function Dashboard() {
                   <button onClick={() => setEditingPortalEvent(evt)} className="text-gray-400 hover:text-gray-700 transition" title="Edit event">
                     <Pencil className="w-4 h-4" />
                   </button>
-                  <button onClick={() => {
-                    if (localStorage.getItem('lokeet_skip_delete_confirm') === 'true') {
-                      handleDeletePortalEvent(evt.id);
-                    } else {
-                      setPendingDeletePortalEvent({ id: evt.id, name: evt.name || 'Untitled' });
-                    }
-                  }} className="text-red-500 hover:text-red-700 transition" title="Delete event">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                      <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
-                    </svg>
-                  </button>
                 </div>
               </div>
             </div>
@@ -1534,6 +1523,14 @@ export default function Dashboard() {
             persistPortalEvents(portalEvents.map(e => e.id === editingPortalEvent.id ? { ...editingPortalEvent, ...evt } : e));
             setEditingPortalEvent(null);
           }}
+          onDelete={() => {
+            if (localStorage.getItem('lokeet_skip_delete_confirm') === 'true') {
+              handleDeletePortalEvent(editingPortalEvent.id);
+              setEditingPortalEvent(null);
+            } else {
+              setPendingDeletePortalEvent({ id: editingPortalEvent.id, name: editingPortalEvent.name || 'Untitled' });
+            }
+          }}
           sharedCategories={displayCategories}
           sharedTags={displayTags}
           customCategories={customCategories}
@@ -1550,7 +1547,11 @@ export default function Dashboard() {
       {pendingDeletePortalEvent && (
         <DeleteConfirmPopup
           itemName={pendingDeletePortalEvent.name}
-          onConfirm={() => { handleDeletePortalEvent(pendingDeletePortalEvent.id); setPendingDeletePortalEvent(null); }}
+          onConfirm={() => {
+            handleDeletePortalEvent(pendingDeletePortalEvent.id);
+            setPendingDeletePortalEvent(null);
+            if (editingPortalEvent?.id === pendingDeletePortalEvent.id) setEditingPortalEvent(null);
+          }}
           onCancel={() => setPendingDeletePortalEvent(null)}
         />
       )}
@@ -2827,9 +2828,10 @@ function SaveModal({ existingSave, onClose, onSave, sharedCities = [], sharedCat
   );
 }
 
-function NewEventModal({ onClose, onSave, existingEvent, sharedCategories, sharedTags, customCategories, customTags, onAddCategory, onDeleteCategory, onAddTag, onDeleteTag, tagsByCategory }: {
+function NewEventModal({ onClose, onSave, onDelete, existingEvent, sharedCategories, sharedTags, customCategories, customTags, onAddCategory, onDeleteCategory, onAddTag, onDeleteTag, tagsByCategory }: {
   onClose: () => void;
   onSave: (evt: Omit<PortalEvent, "id" | "created_at">) => void;
+  onDelete?: () => void;
   existingEvent?: PortalEvent;
   sharedCategories: string[];
   sharedTags: string[];
@@ -3017,7 +3019,12 @@ function NewEventModal({ onClose, onSave, existingEvent, sharedCategories, share
               </div>
             )}
             <div className="flex gap-3 pt-2">
-              <button type="button" onClick={onClose} className="flex-1 py-3 border rounded-lg text-sm hover:bg-gray-50 transition-colors">Cancel</button>
+              {existingEvent && onDelete ? (
+                <button type="button" onClick={onDelete}
+                  className="flex-1 py-3 border border-red-200 text-red-500 rounded-lg text-sm font-semibold hover:bg-red-50 transition-colors">Delete</button>
+              ) : (
+                <button type="button" onClick={onClose} className="flex-1 py-3 border rounded-lg text-sm hover:bg-gray-50 transition-colors">Cancel</button>
+              )}
               <button type="submit" disabled={saving}
                 className="flex-1 bg-white text-gray-900 font-semibold py-3 rounded-lg shadow-lg hover:bg-gray-50 transition-colors duration-300 border-2 border-gray-900 disabled:opacity-50">
                 {saving ? "Saving..." : existingEvent ? "Save Changes" : "Save Event"}
