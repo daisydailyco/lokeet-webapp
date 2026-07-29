@@ -9,6 +9,7 @@ import { RadarAddressInput } from '@/components/ui/radar-address-input';
 import { MapView } from '@/components/ui/map-view';
 import { DateRangePicker } from '@/components/ui/date-range-picker';
 import ProfilePanel from '@/components/ProfilePanel';
+import IntegrationsPanel from '@/components/IntegrationsPanel';
 import { InvitePanel } from '@/components/InvitePanel';
 
 function formatDateRange(start: string, end?: string): string | null {
@@ -105,6 +106,7 @@ export default function Dashboard() {
     return () => document.removeEventListener('mousedown', handler);
   }, []);
   const [showProfilePanel, setShowProfilePanel] = useState(false);
+  const [showIntegrationsPanel, setShowIntegrationsPanel] = useState(false);
   const [shareCategoryResult, setShareCategoryResult] = useState<{ category: string; url: string } | null>(null);
   const [shareCopied, setShareCopied] = useState(false);
   const [activeQuickDate, setActiveQuickDate] = useState('all');
@@ -243,6 +245,17 @@ export default function Dashboard() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     checkAuth();
   }, [checkAuth]);
+
+  // Google OAuth redirects back here (see lk-backend /v1/integrations/google/callback) —
+  // reopen the Integrations panel so the user sees the connected/error state, then clean the URL.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('integration') === 'google') {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setShowIntegrationsPanel(true);
+      window.history.replaceState({}, '', '/dashboard');
+    }
+  }, []);
 
   async function handleLogout() {
     await api.logout();
@@ -446,12 +459,19 @@ export default function Dashboard() {
                     <Link href="/portal" className={`flex-shrink-0 text-sm font-medium text-gray-900 ${pathname === '/portal' ? 'px-3 py-1 border-2 border-gray-900 rounded-full' : 'hover:underline'}`}>Portal</Link>
                   </div>
                 </div>
-                <button className="text-sm hover:underline">Profile</button>
-                <button onClick={() => setShowNavMenu(p => { const next = !p; sessionStorage.setItem('lokeet_nav_open', String(next)); return next; })} className="p-1 hover:bg-gray-100 rounded transition-colors" title="Menu">
-                  <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/>
-                  </svg>
-                </button>
+                <div ref={navMenuRef} className="relative">
+                  <button onClick={() => setShowNavMenu(p => { const next = !p; sessionStorage.setItem('lokeet_nav_open', String(next)); return next; })} className="p-1 hover:bg-gray-100 rounded transition-colors" title="Menu">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/>
+                    </svg>
+                  </button>
+                  {showNavMenu && (
+                    <div className="absolute right-0 top-full mt-2 w-44 bg-white border border-gray-200 rounded-lg shadow-lg py-1 z-40">
+                      <button onClick={() => { setShowProfilePanel(true); setShowNavMenu(false); sessionStorage.setItem('lokeet_nav_open', 'false'); }} className="w-full text-left px-4 py-2 text-sm text-gray-900 hover:bg-gray-50 transition-colors">Profile</button>
+                      <button onClick={() => { setShowIntegrationsPanel(true); setShowNavMenu(false); sessionStorage.setItem('lokeet_nav_open', 'false'); }} className="w-full text-left px-4 py-2 text-sm text-gray-900 hover:bg-gray-50 transition-colors">Integrations</button>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           </div>
@@ -553,23 +573,25 @@ export default function Dashboard() {
                   </Link>
                 </div>
               </div>
-              <button
-                onClick={() => setShowProfilePanel(true)}
-                className="text-sm hover:underline"
-              >
-                Profile
-              </button>
-              <button
-                onClick={() => setShowNavMenu(p => { const next = !p; sessionStorage.setItem('lokeet_nav_open', String(next)); return next; })}
-                className="p-1 hover:bg-gray-100 rounded transition-colors"
-                title="Menu"
-              >
-                <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <line x1="3" y1="6" x2="21" y2="6"/>
-                  <line x1="3" y1="12" x2="21" y2="12"/>
-                  <line x1="3" y1="18" x2="21" y2="18"/>
-                </svg>
-              </button>
+              <div ref={navMenuRef} className="relative">
+                <button
+                  onClick={() => setShowNavMenu(p => { const next = !p; sessionStorage.setItem('lokeet_nav_open', String(next)); return next; })}
+                  className="p-1 hover:bg-gray-100 rounded transition-colors"
+                  title="Menu"
+                >
+                  <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <line x1="3" y1="6" x2="21" y2="6"/>
+                    <line x1="3" y1="12" x2="21" y2="12"/>
+                    <line x1="3" y1="18" x2="21" y2="18"/>
+                  </svg>
+                </button>
+                {showNavMenu && (
+                  <div className="absolute right-0 top-full mt-2 w-44 bg-white border border-gray-200 rounded-lg shadow-lg py-1 z-40">
+                    <button onClick={() => { setShowProfilePanel(true); setShowNavMenu(false); sessionStorage.setItem('lokeet_nav_open', 'false'); }} className="w-full text-left px-4 py-2 text-sm text-gray-900 hover:bg-gray-50 transition-colors">Profile</button>
+                    <button onClick={() => { setShowIntegrationsPanel(true); setShowNavMenu(false); sessionStorage.setItem('lokeet_nav_open', 'false'); }} className="w-full text-left px-4 py-2 text-sm text-gray-900 hover:bg-gray-50 transition-colors">Integrations</button>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         </div>
@@ -1701,6 +1723,11 @@ export default function Dashboard() {
           onProfileUpdate={(u) => setUser(u)}
           onFinishSetup={() => { setShowProfilePanel(false); router.push('/onboarding'); }}
         />
+      )}
+
+      {/* Integrations panel */}
+      {showIntegrationsPanel && (
+        <IntegrationsPanel onClose={() => setShowIntegrationsPanel(false)} />
       )}
 
       {/* Footer */}

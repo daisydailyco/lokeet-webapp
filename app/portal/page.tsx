@@ -2,8 +2,9 @@
 
 import { useEffect, useState, useRef } from 'react';
 import { useRouter, usePathname } from 'next/navigation';
-import { api, User, PortalEvent, RsvpFormConfig } from '@/lib/api';
+import { api, User, PortalEvent, RsvpFormConfig, GoogleFormSummary } from '@/lib/api';
 import ProfilePanel from '@/components/ProfilePanel';
+import IntegrationsPanel from '@/components/IntegrationsPanel';
 import Link from 'next/link';
 import { Pencil, Calendar, Mail } from 'lucide-react';
 import { RadarAddressInput } from '@/components/ui/radar-address-input';
@@ -90,6 +91,7 @@ export default function Portal() {
     requestAnimationFrame(() => requestAnimationFrame(() => setNavTransition(true)));
   }, []);
   const [showProfilePanel, setShowProfilePanel] = useState(false);
+  const [showIntegrationsPanel, setShowIntegrationsPanel] = useState(false);
   const [events, setEvents] = useState<PortalEvent[]>([]);
   const [pendingDeleteEvent, setPendingDeleteEvent] = useState<{ id: string; name: string } | null>(null);
   const [showNewEventModal, setShowNewEventModal] = useState(false);
@@ -267,12 +269,19 @@ export default function Portal() {
                     <Link href="/portal" className={`flex-shrink-0 text-sm font-medium text-gray-900 ${pathname === '/portal' ? 'px-3 py-1 border-2 border-gray-900 rounded-full' : 'hover:underline'}`}>Portal</Link>
                   </div>
                 </div>
-                <button className="text-sm hover:underline">Profile</button>
-                <button onClick={() => setShowNavMenu(p => { const next = !p; sessionStorage.setItem('lokeet_nav_open', String(next)); return next; })} className="p-1 hover:bg-gray-100 rounded transition-colors" title="Menu">
-                  <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/>
-                  </svg>
-                </button>
+                <div ref={navMenuRef} className="relative">
+                  <button onClick={() => setShowNavMenu(p => { const next = !p; sessionStorage.setItem('lokeet_nav_open', String(next)); return next; })} className="p-1 hover:bg-gray-100 rounded transition-colors" title="Menu">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/>
+                    </svg>
+                  </button>
+                  {showNavMenu && (
+                    <div className="absolute right-0 top-full mt-2 w-44 bg-white border border-gray-200 rounded-lg shadow-lg py-1 z-40">
+                      <button onClick={() => { setShowProfilePanel(true); setShowNavMenu(false); sessionStorage.setItem('lokeet_nav_open', 'false'); }} className="w-full text-left px-4 py-2 text-sm text-gray-900 hover:bg-gray-50 transition-colors">Profile</button>
+                      <button onClick={() => { setShowIntegrationsPanel(true); setShowNavMenu(false); sessionStorage.setItem('lokeet_nav_open', 'false'); }} className="w-full text-left px-4 py-2 text-sm text-gray-900 hover:bg-gray-50 transition-colors">Integrations</button>
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           </div>
@@ -318,14 +327,21 @@ export default function Portal() {
                   </Link>
                 </div>
               </div>
-              <button onClick={() => setShowProfilePanel(true)} className="text-sm hover:underline">Profile</button>
-              <button onClick={() => setShowNavMenu(p => { const next = !p; sessionStorage.setItem('lokeet_nav_open', String(next)); return next; })} className="p-1 hover:bg-gray-100 rounded transition-colors" title="Menu">
-                <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <line x1="3" y1="6" x2="21" y2="6"/>
-                  <line x1="3" y1="12" x2="21" y2="12"/>
-                  <line x1="3" y1="18" x2="21" y2="18"/>
-                </svg>
-              </button>
+              <div ref={navMenuRef} className="relative">
+                <button onClick={() => setShowNavMenu(p => { const next = !p; sessionStorage.setItem('lokeet_nav_open', String(next)); return next; })} className="p-1 hover:bg-gray-100 rounded transition-colors" title="Menu">
+                  <svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <line x1="3" y1="6" x2="21" y2="6"/>
+                    <line x1="3" y1="12" x2="21" y2="12"/>
+                    <line x1="3" y1="18" x2="21" y2="18"/>
+                  </svg>
+                </button>
+                {showNavMenu && (
+                  <div className="absolute right-0 top-full mt-2 w-44 bg-white border border-gray-200 rounded-lg shadow-lg py-1 z-40">
+                    <button onClick={() => { setShowProfilePanel(true); setShowNavMenu(false); sessionStorage.setItem('lokeet_nav_open', 'false'); }} className="w-full text-left px-4 py-2 text-sm text-gray-900 hover:bg-gray-50 transition-colors">Profile</button>
+                    <button onClick={() => { setShowIntegrationsPanel(true); setShowNavMenu(false); sessionStorage.setItem('lokeet_nav_open', 'false'); }} className="w-full text-left px-4 py-2 text-sm text-gray-900 hover:bg-gray-50 transition-colors">Integrations</button>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         </div>
@@ -692,6 +708,11 @@ export default function Portal() {
           onProfileUpdate={(u) => setUser(u)}
         />
       )}
+
+      {/* Integrations panel */}
+      {showIntegrationsPanel && (
+        <IntegrationsPanel onClose={() => setShowIntegrationsPanel(false)} />
+      )}
     </div>
   );
 }
@@ -1040,7 +1061,7 @@ function PublicFormBuilder({ event, displayName, username, onClose, startInBuild
 
   const initialForms = loadForms();
   const [forms, setForms] = useState<RsvpFormConfig[]>(initialForms);
-  const [panelView, setPanelView] = useState<'list' | 'detail' | 'builder'>(startInBuilder ? 'builder' : 'list');
+  const [panelView, setPanelView] = useState<'list' | 'detail' | 'builder' | 'google-picker'>(startInBuilder ? 'builder' : 'list');
   const [activeIdx, setActiveIdx] = useState<number | null>(null);
   const [showingResponses, setShowingResponses] = useState(false);
   const [responses, setResponses] = useState<Record<string, string>[] | null>(null);
@@ -1057,6 +1078,58 @@ function PublicFormBuilder({ event, displayName, username, onClose, startInBuild
   const [pendingDeleteTemplate, setPendingDeleteTemplate] = useState<{ key: string; kind: 'public-intake' | 'user'; name: string } | null>(null);
   const [collapsedSections, setCollapsedSections] = useState<{ templates: boolean; yourForms: boolean }>({ templates: false, yourForms: false });
   const [formResponseCounts, setFormResponseCounts] = useState<Record<string, number>>({});
+  const [googleForms, setGoogleForms] = useState<GoogleFormSummary[]>([]);
+  const [loadingGoogleForms, setLoadingGoogleForms] = useState(false);
+  const [googleFormsError, setGoogleFormsError] = useState('');
+  const [linkingFormId, setLinkingFormId] = useState<string | null>(null);
+
+  async function openGoogleFormPicker() {
+    setPanelView('google-picker');
+    setLoadingGoogleForms(true);
+    setGoogleFormsError('');
+    const result = await api.listGoogleForms();
+    setGoogleForms(result.forms);
+    if (result.error) setGoogleFormsError(result.error);
+    setLoadingGoogleForms(false);
+  }
+
+  async function linkGoogleFormToEvent(gf: GoogleFormSummary) {
+    setLinkingFormId(gf.id);
+    setGoogleFormsError('');
+    const result = await api.linkGoogleForm(gf.id);
+    setLinkingFormId(null);
+    if (!result.success || !result.slug) {
+      setGoogleFormsError(result.error || 'Failed to link this form.');
+      return;
+    }
+    const existingIdx = forms.findIndex(f => f.google_form_id === gf.id);
+    // hostedBy/nameFieldLabel/confirmation* are meaningless for a Google-synced form (the
+    // real form + its confirmation screen live on Google's side) — filled with harmless
+    // defaults only to satisfy RsvpFormConfig, never rendered for source === 'google'.
+    const config: RsvpFormConfig = {
+      formName: result.title || gf.name,
+      description: result.description,
+      hostedBy: '',
+      nameFieldLabel: '',
+      confirmationHeader: '',
+      confirmationSubheader: '',
+      confirmationSignature: '',
+      fields: (result.fields || []).map(f => ({ id: f.id, label: f.label, required: false, type: f.type })),
+      createdAt: existingIdx >= 0 ? forms[existingIdx].createdAt : new Date().toISOString(),
+      source: 'google',
+      google_form_id: gf.id,
+      slug: result.slug,
+    };
+    const newForms = existingIdx >= 0
+      ? forms.map((f, i) => i === existingIdx ? config : f)
+      : [...forms, config];
+    localStorage.setItem(FORMS_LIST_KEY(event.id), JSON.stringify(newForms));
+    setForms(newForms);
+    setActiveIdx(newForms.findIndex(f => f.google_form_id === gf.id));
+    setShowingResponses(false);
+    setResponses(null);
+    setPanelView('detail');
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -1483,6 +1556,61 @@ function PublicFormBuilder({ event, displayName, username, onClose, startInBuild
     ...userTemplates.map(t => ({ key: t.id, name: t.templateName || t.formName || 'Untitled Template', description: t.templateDescription || 'Reusable form template.', kind: 'user' as const, tpl: t })),
   ].sort((a, b) => a.name.localeCompare(b.name));
 
+  // ── Google Forms picker ──
+  if (panelView === 'google-picker') {
+    return (
+      <div className="space-y-5">
+        <button type="button" onClick={() => setPanelView('list')}
+          className="flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-900 transition-colors">
+          <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+          All Forms
+        </button>
+        <div>
+          <p className="font-semibold text-gray-900 text-sm mb-0.5">Import a Google Form</p>
+          <p className="text-xs text-gray-400 leading-snug">Pick a form to link — its responses sync into Lokeet.</p>
+        </div>
+
+        {loadingGoogleForms ? (
+          <div className="flex justify-center py-12">
+            <div className="w-5 h-5 border-2 border-gray-300 border-t-gray-900 rounded-full animate-spin" />
+          </div>
+        ) : googleFormsError ? (
+          <div className="flex flex-col items-center justify-center py-12 text-center gap-2">
+            <p className="text-sm text-gray-500">{googleFormsError}</p>
+            {googleFormsError.toLowerCase().includes('not connected') && (
+              <p className="text-xs text-gray-400">Connect Google Forms from the menu → Integrations first.</p>
+            )}
+          </div>
+        ) : googleForms.length === 0 ? (
+          <div className="flex flex-col items-center justify-center py-12 text-center gap-2">
+            <p className="text-sm text-gray-500">No Google Forms found in your account.</p>
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {googleForms.map(gf => {
+              const alreadyLinked = forms.some(f => f.google_form_id === gf.id);
+              return (
+                <div key={gf.id} className="bg-white border-2 border-gray-100 rounded-xl p-4 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="font-semibold text-gray-900 text-sm truncate">{gf.name}</p>
+                    {gf.modified_time && (
+                      <p className="text-xs text-gray-400 mt-0.5">Edited {new Date(gf.modified_time).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}</p>
+                    )}
+                  </div>
+                  <button type="button" onClick={() => linkGoogleFormToEvent(gf)}
+                    disabled={linkingFormId === gf.id}
+                    className="flex-shrink-0 px-3 py-1.5 rounded-lg border-2 border-gray-900 text-sm font-semibold hover:bg-gray-50 transition-colors disabled:opacity-50">
+                    {linkingFormId === gf.id ? 'Linking…' : alreadyLinked ? 'Re-sync' : 'Link'}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    );
+  }
+
   // ── List view ──
   if (panelView === 'list') {
     return (
@@ -1519,6 +1647,22 @@ function PublicFormBuilder({ event, displayName, username, onClose, startInBuild
                 <p className="font-semibold text-gray-900 text-sm mb-0.5">Custom Form</p>
                 <p className="text-xs text-gray-400 leading-snug">Blank form — add only what you need. All fields optional and removable.</p>
               </div>
+            </div>
+          </div>
+
+          {/* Google Forms — import an existing form */}
+          <div className="bg-white border-2 border-gray-100 rounded-xl overflow-hidden">
+            <div className="p-4 flex items-start gap-3">
+              <button type="button" onClick={() => openGoogleFormPicker()} title="Import a Google Form"
+                className="w-8 h-8 rounded-lg bg-[#673ab7] hover:bg-[#5c33a3] flex items-center justify-center flex-shrink-0 mt-0.5 transition-colors">
+                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="13" x2="15" y2="13"/><line x1="9" y1="17" x2="15" y2="17"/>
+                </svg>
+              </button>
+              <button type="button" onClick={() => openGoogleFormPicker()} className="flex-1 min-w-0 text-left">
+                <p className="font-semibold text-gray-900 text-sm mb-0.5">Google Forms</p>
+                <p className="text-xs text-gray-400 leading-snug">Import an existing Google Form and sync its responses here.</p>
+              </button>
             </div>
           </div>
 
@@ -1619,18 +1763,27 @@ function PublicFormBuilder({ event, displayName, username, onClose, startInBuild
                     </button>
                     {openFormMenuIdx === i && (
                       <div style={formMenuStyle} className="bg-white border border-gray-200 rounded-lg shadow-lg py-1 w-40">
-                        <button type="button" onClick={() => { openBuilder(i); setOpenFormMenuIdx(null); }}
-                          className="w-full text-left px-3 py-2 text-sm text-gray-700 hover:bg-gray-50 transition-colors">
-                          Edit Form
-                        </button>
-                        <button type="button" onClick={() => { duplicateForm(i); setOpenFormMenuIdx(null); }}
-                          className="w-full text-left px-3 py-2 text-sm text-gray-700 hover:bg-gray-50 transition-colors">
-                          Duplicate Form
-                        </button>
-                        <button type="button" onClick={() => { saveFormAsTemplate(i, `tpl_${Date.now()}`); setOpenFormMenuIdx(null); }}
-                          className="w-full text-left px-3 py-2 text-sm text-gray-700 hover:bg-gray-50 transition-colors">
-                          Save as Template
-                        </button>
+                        {f.source === 'google' ? (
+                          <button type="button" onClick={() => { setOpenFormMenuIdx(null); if (f.google_form_id) linkGoogleFormToEvent({ id: f.google_form_id, name: f.formName }); }}
+                            className="w-full text-left px-3 py-2 text-sm text-gray-700 hover:bg-gray-50 transition-colors">
+                            Re-sync
+                          </button>
+                        ) : (
+                          <>
+                            <button type="button" onClick={() => { openBuilder(i); setOpenFormMenuIdx(null); }}
+                              className="w-full text-left px-3 py-2 text-sm text-gray-700 hover:bg-gray-50 transition-colors">
+                              Edit Form
+                            </button>
+                            <button type="button" onClick={() => { duplicateForm(i); setOpenFormMenuIdx(null); }}
+                              className="w-full text-left px-3 py-2 text-sm text-gray-700 hover:bg-gray-50 transition-colors">
+                              Duplicate Form
+                            </button>
+                            <button type="button" onClick={() => { saveFormAsTemplate(i, `tpl_${Date.now()}`); setOpenFormMenuIdx(null); }}
+                              className="w-full text-left px-3 py-2 text-sm text-gray-700 hover:bg-gray-50 transition-colors">
+                              Save as Template
+                            </button>
+                          </>
+                        )}
                         <button type="button" onClick={() => {
                           setOpenFormMenuIdx(null);
                           const name = f.formName || 'Untitled Form';
@@ -1646,8 +1799,8 @@ function PublicFormBuilder({ event, displayName, username, onClose, startInBuild
                       </div>
                     )}
                   </div>
-                  <div className="w-8 h-8 rounded-lg bg-gray-200 flex items-center justify-center flex-shrink-0 mt-0.5">
-                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-gray-600">
+                  <div className={`w-8 h-8 rounded-lg flex items-center justify-center flex-shrink-0 mt-0.5 ${f.source === 'google' ? 'bg-[#673ab7]' : 'bg-gray-200'}`}>
+                    <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke={f.source === 'google' ? 'white' : 'currentColor'} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={f.source === 'google' ? '' : 'text-gray-600'}>
                       <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>
                     </svg>
                   </div>
@@ -1743,19 +1896,36 @@ function PublicFormBuilder({ event, displayName, username, onClose, startInBuild
 
         <div className="bg-gray-50 border border-gray-100 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-start gap-3 min-w-0">
-            <div className="w-6 h-6 rounded-full bg-gray-900 flex items-center justify-center flex-shrink-0 mt-0.5">
+            <div className={`w-6 h-6 rounded-full flex items-center justify-center flex-shrink-0 mt-0.5 ${savedForm.source === 'google' ? 'bg-[#673ab7]' : 'bg-gray-900'}`}>
               <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
             </div>
             <div className="min-w-0">
-              <p className="font-semibold text-gray-900 text-sm">{savedForm.formName || 'Your form'} is live</p>
-              <p className="text-xs text-gray-600 mt-0.5">Hosted by {savedForm.hostedBy || 'you'} · Share the link below.</p>
+              <p className="font-semibold text-gray-900 text-sm">{savedForm.formName || 'Your form'}{savedForm.source === 'google' ? ' is synced' : ' is live'}</p>
+              <p className="text-xs text-gray-600 mt-0.5">
+                {savedForm.source === 'google' ? 'Synced from Google Forms · re-sync to pull new responses.' : `Hosted by ${savedForm.hostedBy || 'you'} · Share the link below.`}
+              </p>
             </div>
           </div>
           <div className="flex gap-2 flex-shrink-0">
-            <button type="button" onClick={() => openBuilder(activeIdx)}
-              className="flex-shrink-0 px-4 py-2.5 rounded-lg border-2 border-gray-900 text-sm font-semibold hover:bg-gray-50 transition-colors">Edit Form</button>
+            {savedForm.source === 'google' ? (
+              <>
+                <a href={`https://docs.google.com/forms/d/${savedForm.google_form_id}/edit`} target="_blank" rel="noopener noreferrer"
+                  className="flex-shrink-0 px-4 py-2.5 rounded-lg border-2 border-gray-900 text-sm font-semibold hover:bg-gray-50 transition-colors">
+                  View on Google
+                </a>
+                <button type="button"
+                  disabled={linkingFormId === savedForm.google_form_id}
+                  onClick={() => savedForm.google_form_id && linkGoogleFormToEvent({ id: savedForm.google_form_id, name: savedForm.formName })}
+                  className="flex-shrink-0 px-4 py-2.5 rounded-lg border-2 border-gray-900 text-sm font-semibold hover:bg-gray-50 transition-colors disabled:opacity-50">
+                  {linkingFormId === savedForm.google_form_id ? 'Syncing…' : 'Sync Now'}
+                </button>
+              </>
+            ) : (
+              <button type="button" onClick={() => openBuilder(activeIdx)}
+                className="flex-shrink-0 px-4 py-2.5 rounded-lg border-2 border-gray-900 text-sm font-semibold hover:bg-gray-50 transition-colors">Edit Form</button>
+            )}
             <button type="button" onClick={async () => {
-              const slug = toSlug(savedForm.formName || event.name || 'form');
+              const slug = savedForm.slug || toSlug(savedForm.formName || event.name || 'form');
               if (onViewResponses) {
                 onViewResponses(slug, savedForm.formName);
               } else {
@@ -1773,6 +1943,25 @@ function PublicFormBuilder({ event, displayName, username, onClose, startInBuild
           </div>
         </div>
 
+        {savedForm.source === 'google' ? (
+          <div>
+            <label className="block text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">Google Form Link</label>
+            <div className="flex gap-2">
+              <div className="flex-1 px-3 py-2.5 bg-gray-50 border rounded-lg text-sm text-gray-700 truncate font-mono">
+                {`https://docs.google.com/forms/d/${savedForm.google_form_id}/viewform`}
+              </div>
+              <a href={`https://docs.google.com/forms/d/${savedForm.google_form_id}/viewform`} target="_blank" rel="noopener noreferrer"
+                className="flex-shrink-0 px-4 py-2.5 rounded-lg border-2 border-gray-900 text-sm font-semibold hover:bg-gray-50 transition-colors flex items-center gap-1.5">
+                Open
+                <svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
+                  <polyline points="15 3 21 3 21 9"/>
+                  <line x1="10" y1="14" x2="21" y2="3"/>
+                </svg>
+              </a>
+            </div>
+          </div>
+        ) : (
         <div>
           <label className="block text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">Invite Link</label>
           <div className="flex gap-2">
@@ -1792,6 +1981,7 @@ function PublicFormBuilder({ event, displayName, username, onClose, startInBuild
             </a>
           </div>
         </div>
+        )}
 
         <div>
           <label className="block text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">Form Fields</label>

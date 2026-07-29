@@ -70,6 +70,18 @@ export interface RsvpFormConfig {
   confirmationSignature: string;
   fields: { id: string; label: string; required: boolean; type?: string; options?: string[] }[];
   createdAt: string;
+  // Present when this form is synced from an external provider (currently only Google Forms)
+  // rather than hosted/collected by Lokeet directly. The Lokeet-only fields above are
+  // meaningless for these forms but stay populated with harmless defaults to satisfy the type.
+  source?: 'google';
+  google_form_id?: string;
+  slug?: string;
+}
+
+export interface GoogleFormSummary {
+  id: string;
+  name: string;
+  modified_time?: string;
 }
 
 class LokeetAPI {
@@ -458,6 +470,61 @@ class LokeetAPI {
       if (!res.ok) return { success: false };
       return await res.json();
     } catch { return { success: false }; }
+  }
+
+  // Integrations endpoints
+  async getIntegrationsStatus(): Promise<{ google: boolean }> {
+    try {
+      const res = await this.authedFetch(`${API_BASE}/integrations/status`);
+      if (!res.ok) return { google: false };
+      return await res.json();
+    } catch { return { google: false }; }
+  }
+
+  async connectGoogleIntegration(): Promise<{ auth_url: string | null }> {
+    try {
+      const res = await this.authedFetch(`${API_BASE}/integrations/google/connect`);
+      if (!res.ok) return { auth_url: null };
+      return await res.json();
+    } catch { return { auth_url: null }; }
+  }
+
+  async disconnectGoogleIntegration(): Promise<{ success: boolean }> {
+    try {
+      const res = await this.authedFetch(`${API_BASE}/integrations/google/disconnect`, { method: 'POST' });
+      if (!res.ok) return { success: false };
+      return await res.json();
+    } catch { return { success: false }; }
+  }
+
+  async listGoogleForms(): Promise<{ forms: GoogleFormSummary[]; error?: string }> {
+    try {
+      const res = await this.authedFetch(`${API_BASE}/integrations/google/forms`);
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        return { forms: [], error: data.detail || 'Failed to load Google Forms' };
+      }
+      return await res.json();
+    } catch { return { forms: [], error: 'Failed to load Google Forms' }; }
+  }
+
+  async linkGoogleForm(formId: string): Promise<{
+    success: boolean;
+    slug?: string;
+    title?: string;
+    description?: string;
+    fields?: { id: string; label: string; type?: string }[];
+    responses_synced?: number;
+    error?: string;
+  }> {
+    try {
+      const res = await this.authedFetch(`${API_BASE}/integrations/google/forms/${encodeURIComponent(formId)}/link`, { method: 'POST' });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        return { success: false, error: data.detail || 'Failed to link form' };
+      }
+      return await res.json();
+    } catch { return { success: false, error: 'Failed to link form' }; }
   }
 
   // Helper methods
