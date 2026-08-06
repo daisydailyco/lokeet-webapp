@@ -27,12 +27,46 @@ interface EventFormData {
   tags: string[];
 }
 
+// A response table's organizational layer: custom columns + per-row/column color
+// tags. Lives client-side only (localStorage) for now — see [[project-google-forms-integration]]
+// style note: backend persistence is a deliberate follow-up once the UI is settled.
+interface ResponseTableCustomization {
+  customColumns: { id: string; label: string }[];
+  cellOverrides: Record<string, Record<string, string>>; // rowId -> customColumnId -> value
+  rowColors: Record<string, string>;   // rowId -> hex color
+  columnColors: Record<string, string>; // fieldId or customColumnId -> hex color
+}
+
+// A user-curated subset of a form/list's responses, spun off into its own independent,
+// frozen list — editing it never affects the source form's live responses.
+interface SavedList extends ResponseTableCustomization {
+  id: string;
+  name: string;
+  sourceSlug: string;
+  sourceFormName: string;
+  createdAt: string;
+  fields: { id: string; label: string }[];
+  responses: Record<string, string>[];
+}
+
 // ─── Constants ───────────────────────────────────────────────────────────────
 
 const STORAGE_KEY = (uid: string) => `lokeet_portal_events_${uid}`;
 const CUSTOM_CATS_KEY = (uid: string) => `lokeet_portal_categories_${uid}`;
 const CUSTOM_TAGS_KEY = (uid: string) => `lokeet_portal_tags_${uid}`;
 const DELETE_PREF_KEY = 'lokeet_skip_delete_confirm';
+const RESPONSE_TABLE_KEY = (slug: string) => `lokeet_response_table_${slug}`;
+const SAVED_LISTS_KEY = 'lokeet_response_lists';
+const TAG_COLORS = ['#ef4444', '#f97316', '#eab308', '#42a746', '#3b82f6', '#8b5cf6', '#ec4899'];
+
+const EMPTY_CUSTOMIZATION: ResponseTableCustomization = { customColumns: [], cellOverrides: {}, rowColors: {}, columnColors: {} };
+
+function loadResponseTableCustomization(slug: string): ResponseTableCustomization {
+  try {
+    const raw = localStorage.getItem(RESPONSE_TABLE_KEY(slug));
+    return raw ? { ...EMPTY_CUSTOMIZATION, ...JSON.parse(raw) } : { ...EMPTY_CUSTOMIZATION };
+  } catch { return { ...EMPTY_CUSTOMIZATION }; }
+}
 
 const CATEGORY_TAGS: Record<string, string[]> = {
   'Markets':    ['Artisan', 'Vintage', 'Food', 'Flea Market', 'Outdoor', 'Indoor', 'Free', 'Pop-Up'],
@@ -117,6 +151,20 @@ export default function Portal() {
   const [formConfig, setFormConfig] = useState<RsvpFormConfig | null>(null);
   const [formResponses, setFormResponses] = useState<Record<string, string>[]>([]);
   const [loadingResponses, setLoadingResponses] = useState(false);
+
+  // Response table organization: custom columns + row/column colors + spun-off lists
+  const [savedLists, setSavedLists] = useState<SavedList[]>([]);
+  const [activeList, setActiveList] = useState<SavedList | null>(null);
+  const [tableCustomization, setTableCustomization] = useState<ResponseTableCustomization>(EMPTY_CUSTOMIZATION);
+  const [selectedRowIds, setSelectedRowIds] = useState<Set<string>>(new Set());
+  const [showAddColumn, setShowAddColumn] = useState(false);
+  const [newColumnName, setNewColumnName] = useState('');
+  const [editingCell, setEditingCell] = useState<{ rowId: string; colId: string } | null>(null);
+  const [editingCellValue, setEditingCellValue] = useState('');
+  const [colorPickerFor, setColorPickerFor] = useState<{ kind: 'row' | 'column'; id: string } | null>(null);
+  const [colorPickerStyle, setColorPickerStyle] = useState<React.CSSProperties>({});
+  const [showCreateListModal, setShowCreateListModal] = useState(false);
+  const [newListName, setNewListName] = useState('');
 
   const navMenuRef = useRef<HTMLDivElement>(null);
 
@@ -241,8 +289,24 @@ export default function Portal() {
     setAllFormsList(collected);
   }, [events]);
 
+  // Load spun-off lists once on mount (client-only — see loadResponseTableCustomization note).
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(SAVED_LISTS_KEY);
+      setSavedLists(raw ? JSON.parse(raw) : []);
+    } catch {}
+  }, []);
+
+  function persistSavedLists(lists: SavedList[]) {
+    setSavedLists(lists);
+    try { localStorage.setItem(SAVED_LISTS_KEY, JSON.stringify(lists)); } catch {}
+  }
+
   async function selectForm(f: { eventId: string; eventName: string; slug: string; formName: string }) {
+    setActiveList(null);
     setSelectedForm(f);
+    setSelectedRowIds(new Set());
+    setTableCustomization(loadResponseTableCustomization(f.slug));
     setLoadingResponses(true);
     setFormResponses([]);
     setFormConfig(null);
@@ -253,6 +317,114 @@ export default function Portal() {
     setFormResponses(responses);
     setFormConfig(config);
     setLoadingResponses(false);
+  }
+
+  function selectList(list: SavedList) {
+    setSelectedForm(null);
+    setActiveList(list);
+    setSelectedRowIds(new Set());
+    setTableCustomization({ customColumns: list.customColumns, cellOverrides: list.cellOverrides, rowColors: list.rowColors, columnColors: list.columnColors });
+  }
+
+  // Derived "current view" — either a live form's responses or a frozen saved list,
+  // normalized so the table rendering below doesn't need to branch on which one it is.
+  const currentFields = activeList ? activeList.fields : (formConfig?.fields.filter(f => f.id !== 'hosted_by') ?? []);
+  const currentRows = activeList ? activeList.responses : formResponses;
+  const currentTitle = activeList ? activeList.name : selectedForm?.formName;
+  const currentSlug = activeList ? activeList.sourceSlug : selectedForm?.slug;
+
+  function persistCustomization(next: ResponseTableCustomization) {
+    setTableCustomization(next);
+    if (activeList) {
+      const updated = { ...activeList, ...next };
+      setActiveList(updated);
+      persistSavedLists(savedLists.map(l => l.id === updated.id ? updated : l));
+    } else if (currentSlug) {
+      try { localStorage.setItem(RESPONSE_TABLE_KEY(currentSlug), JSON.stringify(next)); } catch {}
+    }
+  }
+
+  function addColumn() {
+    const label = newColumnName.trim();
+    if (!label) return;
+    const col = { id: `col_${Date.now()}`, label };
+    persistCustomization({ ...tableCustomization, customColumns: [...tableCustomization.customColumns, col] });
+    setNewColumnName('');
+    setShowAddColumn(false);
+  }
+
+  function deleteColumn(colId: string) {
+    const { [colId]: _removedColor, ...restColumnColors } = tableCustomization.columnColors;
+    const nextCellOverrides: Record<string, Record<string, string>> = {};
+    for (const [rowId, cells] of Object.entries(tableCustomization.cellOverrides)) {
+      const { [colId]: _removed, ...rest } = cells;
+      nextCellOverrides[rowId] = rest;
+    }
+    persistCustomization({
+      ...tableCustomization,
+      customColumns: tableCustomization.customColumns.filter(c => c.id !== colId),
+      cellOverrides: nextCellOverrides,
+      columnColors: restColumnColors,
+    });
+  }
+
+  function setCellValue(rowId: string, colId: string, value: string) {
+    persistCustomization({
+      ...tableCustomization,
+      cellOverrides: { ...tableCustomization.cellOverrides, [rowId]: { ...tableCustomization.cellOverrides[rowId], [colId]: value } },
+    });
+  }
+
+  function setRowColor(rowId: string, color: string | null) {
+    const next = { ...tableCustomization.rowColors };
+    if (color) next[rowId] = color; else delete next[rowId];
+    persistCustomization({ ...tableCustomization, rowColors: next });
+    setColorPickerFor(null);
+  }
+
+  function setColumnColor(colId: string, color: string | null) {
+    const next = { ...tableCustomization.columnColors };
+    if (color) next[colId] = color; else delete next[colId];
+    persistCustomization({ ...tableCustomization, columnColors: next });
+    setColorPickerFor(null);
+  }
+
+  function toggleRowSelected(rowId: string) {
+    setSelectedRowIds(prev => {
+      const next = new Set(prev);
+      if (next.has(rowId)) next.delete(rowId); else next.add(rowId);
+      return next;
+    });
+  }
+
+  function createListFromSelected(name: string) {
+    const trimmed = name.trim();
+    if (!trimmed || selectedRowIds.size === 0) return;
+    const selectedRows = currentRows.filter(r => selectedRowIds.has(r.id));
+    const filteredCellOverrides: Record<string, Record<string, string>> = {};
+    const filteredRowColors: Record<string, string> = {};
+    for (const rowId of selectedRowIds) {
+      if (tableCustomization.cellOverrides[rowId]) filteredCellOverrides[rowId] = tableCustomization.cellOverrides[rowId];
+      if (tableCustomization.rowColors[rowId]) filteredRowColors[rowId] = tableCustomization.rowColors[rowId];
+    }
+    const list: SavedList = {
+      id: `list_${Date.now()}`,
+      name: trimmed,
+      sourceSlug: currentSlug || '',
+      sourceFormName: currentTitle || 'Untitled',
+      createdAt: new Date().toISOString(),
+      fields: currentFields,
+      responses: selectedRows,
+      customColumns: tableCustomization.customColumns,
+      cellOverrides: filteredCellOverrides,
+      rowColors: filteredRowColors,
+      columnColors: tableCustomization.columnColors,
+    };
+    persistSavedLists([list, ...savedLists]);
+    setShowCreateListModal(false);
+    setNewListName('');
+    setSelectedRowIds(new Set());
+    selectList(list);
   }
 
   if (loading) {
@@ -526,7 +698,7 @@ export default function Portal() {
               ) : (
                 /* ── Responses view ── */
                 <>
-                  {allFormsList.length === 0 ? (
+                  {allFormsList.length === 0 && savedLists.length === 0 ? (
                     <div className="text-center py-12">
                       <div className="w-12 h-12 rounded-full bg-gray-100 flex items-center justify-center mx-auto mb-3">
                         <Mail className="w-5 h-5 text-gray-400" />
@@ -534,28 +706,49 @@ export default function Portal() {
                       <p className="text-gray-500 text-sm">No forms yet.</p>
                       <p className="text-gray-400 text-xs mt-1">Click the mail icon on an event to create a form and collect responses.</p>
                     </div>
-                  ) : !selectedForm ? (
+                  ) : !selectedForm && !activeList ? (
                     <div className="text-center py-12">
-                      <p className="text-gray-400 text-sm">Select a form to view responses</p>
-                      <div className="mt-4 flex flex-wrap gap-2 justify-center">
-                        {allFormsList.map(f => (
-                          <button key={f.slug} onClick={() => selectForm(f)}
-                            className="px-3 py-1.5 text-sm border-2 border-gray-200 rounded-full hover:border-gray-900 transition-colors">
-                            {f.formName}
-                          </button>
-                        ))}
-                      </div>
+                      <p className="text-gray-400 text-sm">Select a form or list to view responses</p>
+                      {allFormsList.length > 0 && (
+                        <div className="mt-5">
+                          <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">Your Forms</p>
+                          <div className="flex flex-wrap gap-2 justify-center">
+                            {allFormsList.map(f => (
+                              <button key={f.slug} onClick={() => selectForm(f)}
+                                className="px-3 py-1.5 text-sm border-2 border-gray-200 rounded-full hover:border-gray-900 transition-colors">
+                                {f.formName}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      {savedLists.length > 0 && (
+                        <div className="mt-5">
+                          <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">Your Lists</p>
+                          <div className="flex flex-wrap gap-2 justify-center">
+                            {savedLists.map(l => (
+                              <div key={l.id} className="flex items-center gap-1 pl-3 pr-1.5 py-1.5 text-sm border-2 border-gray-200 rounded-full hover:border-gray-900 transition-colors">
+                                <button onClick={() => selectList(l)}>{l.name}</button>
+                                <button onClick={() => persistSavedLists(savedLists.filter(x => x.id !== l.id))} title="Delete list"
+                                  className="text-gray-300 hover:text-red-500 transition-colors">
+                                  <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
                     </div>
                   ) : loadingResponses ? (
                     <div className="flex justify-center py-12">
                       <div className="w-5 h-5 border-2 border-gray-300 border-t-gray-900 rounded-full animate-spin" />
                     </div>
-                  ) : formResponses.length === 0 ? (
+                  ) : currentRows.length === 0 ? (
                     <div className="text-center py-12">
-                      {selectedForm && <p className="text-base font-semibold text-gray-900 mb-4">{selectedForm.formName}</p>}
+                      <p className="text-base font-semibold text-gray-900 mb-4">{currentTitle}</p>
                       <p className="text-gray-500 text-sm font-medium">No responses yet</p>
                       <p className="text-gray-400 text-xs mt-1">Share the form link to start collecting responses.</p>
-                      {user?.username && (
+                      {user?.username && selectedForm && (
                         <div className="mt-4 flex items-center gap-2 max-w-sm mx-auto">
                           <input readOnly
                             value={`${typeof window !== 'undefined' ? window.location.origin : 'https://lokeet.io'}/${user.username}/form/${selectedForm.slug}`}
@@ -569,54 +762,198 @@ export default function Portal() {
                           }} className="flex-shrink-0 px-3 py-2 border-2 border-gray-900 rounded-lg text-xs font-semibold hover:bg-gray-50">Copy</button>
                         </div>
                       )}
-                      <div className="mt-4 flex flex-wrap gap-2 justify-center">
-                        {allFormsList.filter(f => f.slug !== selectedForm.slug).map(f => (
+                      <button onClick={() => { setSelectedForm(null); setActiveList(null); }} className="mt-4 text-xs text-gray-400 hover:text-gray-700 transition-colors underline">
+                        ← Back to Forms &amp; Lists
+                      </button>
+                    </div>
+                  ) : (
+                    <div>
+                      <div className="flex items-center justify-between mb-4">
+                        <div className="flex items-center gap-2">
+                          <button onClick={() => { setSelectedForm(null); setActiveList(null); }} className="text-gray-400 hover:text-gray-700 transition-colors" title="Back to Forms & Lists">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+                          </button>
+                          <p className="text-base font-semibold text-gray-900">{currentTitle}</p>
+                          {activeList && <span className="text-xs font-medium text-gray-400 bg-gray-100 px-2 py-0.5 rounded-full">List of {activeList.sourceFormName}</span>}
+                        </div>
+                        {selectedRowIds.size > 0 && (
+                          <button onClick={() => setShowCreateListModal(true)}
+                            className="flex-shrink-0 px-3 py-1.5 rounded-lg border-2 border-gray-900 text-xs font-semibold hover:bg-gray-50 transition-colors">
+                            Create List from Selected ({selectedRowIds.size})
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="overflow-x-auto">
+                        <table className="w-full text-sm">
+                          <thead>
+                            <tr className="border-b border-gray-100">
+                              <th className="w-8 py-2 pr-2">
+                                <input type="checkbox"
+                                  checked={currentRows.length > 0 && selectedRowIds.size === currentRows.length}
+                                  onChange={() => setSelectedRowIds(prev => prev.size === currentRows.length ? new Set() : new Set(currentRows.map(r => r.id)))}
+                                  className="w-3.5 h-3.5 accent-gray-900 cursor-pointer"
+                                />
+                              </th>
+                              {currentFields.map(f => (
+                                <th key={f.id} className="text-left py-2 pr-4 text-xs font-semibold text-gray-500 uppercase tracking-wide whitespace-nowrap"
+                                  style={tableCustomization.columnColors[f.id] ? { backgroundColor: `${tableCustomization.columnColors[f.id]}1a` } : undefined}>
+                                  <span className="inline-flex items-center gap-1.5">
+                                    {f.label}
+                                    <button onClick={(e) => {
+                                      const rect = e.currentTarget.getBoundingClientRect();
+                                      setColorPickerStyle({ position: 'fixed', top: rect.bottom + 4, left: rect.left, zIndex: 200 });
+                                      setColorPickerFor(p => p?.kind === 'column' && p.id === f.id ? null : { kind: 'column', id: f.id });
+                                    }}
+                                      className="w-2.5 h-2.5 rounded-full border border-gray-300 flex-shrink-0"
+                                      style={{ backgroundColor: tableCustomization.columnColors[f.id] || 'transparent' }}
+                                      title="Color this column"
+                                    />
+                                  </span>
+                                </th>
+                              ))}
+                              {tableCustomization.customColumns.map(col => (
+                                <th key={col.id} className="text-left py-2 pr-4 text-xs font-semibold text-gray-500 uppercase tracking-wide whitespace-nowrap"
+                                  style={tableCustomization.columnColors[col.id] ? { backgroundColor: `${tableCustomization.columnColors[col.id]}1a` } : undefined}>
+                                  <span className="inline-flex items-center gap-1.5">
+                                    {col.label}
+                                    <button onClick={(e) => {
+                                      const rect = e.currentTarget.getBoundingClientRect();
+                                      setColorPickerStyle({ position: 'fixed', top: rect.bottom + 4, left: rect.left, zIndex: 200 });
+                                      setColorPickerFor(p => p?.kind === 'column' && p.id === col.id ? null : { kind: 'column', id: col.id });
+                                    }}
+                                      className="w-2.5 h-2.5 rounded-full border border-gray-300 flex-shrink-0"
+                                      style={{ backgroundColor: tableCustomization.columnColors[col.id] || 'transparent' }}
+                                      title="Color this column"
+                                    />
+                                    <button onClick={() => deleteColumn(col.id)} title="Delete column" className="text-gray-300 hover:text-red-500 transition-colors flex-shrink-0">
+                                      <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                                    </button>
+                                  </span>
+                                </th>
+                              ))}
+                              <th className="py-2 pl-2">
+                                {showAddColumn ? (
+                                  <div className="flex items-center gap-1">
+                                    <input autoFocus value={newColumnName} onChange={(e) => setNewColumnName(e.target.value)}
+                                      onKeyDown={(e) => { if (e.key === 'Enter') addColumn(); if (e.key === 'Escape') { setShowAddColumn(false); setNewColumnName(''); } }}
+                                      placeholder="Column name" className="w-28 px-2 py-1 text-xs border rounded-lg focus:ring-2 focus:ring-[#42a746] focus:border-transparent font-normal normal-case" />
+                                    <button onClick={addColumn} className="text-xs text-gray-900 font-semibold hover:underline">Add</button>
+                                  </div>
+                                ) : (
+                                  <button onClick={() => setShowAddColumn(true)} title="Add column"
+                                    className="w-6 h-6 rounded-full border-2 border-dashed border-gray-300 text-gray-400 hover:border-gray-900 hover:text-gray-900 transition-colors flex items-center justify-center">
+                                    <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                                  </button>
+                                )}
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {currentRows.map((row) => {
+                              const rowColor = tableCustomization.rowColors[row.id];
+                              return (
+                                <tr key={row.id} className="border-b border-gray-50 hover:bg-gray-50 transition-colors"
+                                  style={rowColor ? { backgroundColor: `${rowColor}14`, borderLeft: `3px solid ${rowColor}` } : undefined}>
+                                  <td className="py-2 pr-2 align-top">
+                                    <div className="flex items-center gap-1.5">
+                                      <input type="checkbox" checked={selectedRowIds.has(row.id)} onChange={() => toggleRowSelected(row.id)}
+                                        className="w-3.5 h-3.5 accent-gray-900 cursor-pointer" />
+                                      <button onClick={(e) => {
+                                        const rect = e.currentTarget.getBoundingClientRect();
+                                        setColorPickerStyle({ position: 'fixed', top: rect.bottom + 4, left: rect.left, zIndex: 200 });
+                                        setColorPickerFor(p => p?.kind === 'row' && p.id === row.id ? null : { kind: 'row', id: row.id });
+                                      }}
+                                        className="w-2.5 h-2.5 rounded-full border border-gray-300 flex-shrink-0"
+                                        style={{ backgroundColor: rowColor || 'transparent' }}
+                                        title="Flag this row"
+                                      />
+                                    </div>
+                                  </td>
+                                  {currentFields.map(f => (
+                                    <td key={f.id} className="py-2 pr-4 text-gray-700"
+                                      style={tableCustomization.columnColors[f.id] ? { backgroundColor: `${tableCustomization.columnColors[f.id]}0d` } : undefined}>
+                                      {row[f.id] || '—'}
+                                    </td>
+                                  ))}
+                                  {tableCustomization.customColumns.map(col => {
+                                    const isEditing = editingCell?.rowId === row.id && editingCell?.colId === col.id;
+                                    const value = tableCustomization.cellOverrides[row.id]?.[col.id] || '';
+                                    return (
+                                      <td key={col.id} className="py-2 pr-4 text-gray-700"
+                                        style={tableCustomization.columnColors[col.id] ? { backgroundColor: `${tableCustomization.columnColors[col.id]}0d` } : undefined}>
+                                        {isEditing ? (
+                                          <input autoFocus value={editingCellValue} onChange={(e) => setEditingCellValue(e.target.value)}
+                                            onBlur={() => { setCellValue(row.id, col.id, editingCellValue); setEditingCell(null); }}
+                                            onKeyDown={(e) => { if (e.key === 'Enter') { setCellValue(row.id, col.id, editingCellValue); setEditingCell(null); } if (e.key === 'Escape') setEditingCell(null); }}
+                                            className="w-28 px-2 py-1 text-sm border rounded-lg focus:ring-2 focus:ring-[#42a746] focus:border-transparent" />
+                                        ) : (
+                                          <button onClick={() => { setEditingCell({ rowId: row.id, colId: col.id }); setEditingCellValue(value); }}
+                                            className="text-left hover:bg-gray-100 rounded px-1 -mx-1 py-0.5 transition-colors min-w-[4rem]">
+                                            {value || <span className="text-gray-300">—</span>}
+                                          </button>
+                                        )}
+                                      </td>
+                                    );
+                                  })}
+                                  <td />
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                      <p className="text-xs text-gray-400 mt-3">{currentRows.length} response{currentRows.length !== 1 ? 's' : ''}{selectedRowIds.size > 0 ? ` · ${selectedRowIds.size} selected` : ''}</p>
+
+                      <div className="mt-4 flex flex-wrap gap-2">
+                        {allFormsList.filter(f => f.slug !== selectedForm?.slug).map(f => (
                           <button key={f.slug} onClick={() => selectForm(f)}
                             className="px-3 py-1.5 text-xs border border-gray-200 rounded-full hover:border-gray-900 transition-colors text-gray-600">
                             {f.formName}
+                          </button>
+                        ))}
+                        {savedLists.filter(l => l.id !== activeList?.id).map(l => (
+                          <button key={l.id} onClick={() => selectList(l)}
+                            className="px-3 py-1.5 text-xs border border-gray-200 rounded-full hover:border-gray-900 transition-colors text-gray-600">
+                            {l.name}
                           </button>
                         ))}
                       </div>
                     </div>
-                  ) : (
-                    <div className="overflow-x-auto">
-                      {selectedForm && <p className="text-base font-semibold text-gray-900 mb-4">{selectedForm.formName}</p>}
-                      <table className="w-full text-sm">
-                        <thead>
-                          <tr className="border-b border-gray-100">
-                            {formConfig
-                              ? formConfig.fields.filter(f => f.id !== 'hosted_by').map(f => (
-                                  <th key={f.id} className="text-left py-2 pr-4 text-xs font-semibold text-gray-500 uppercase tracking-wide whitespace-nowrap">{f.label}</th>
-                                ))
-                              : Object.keys(formResponses[0] || {}).map(k => (
-                                  <th key={k} className="text-left py-2 pr-4 text-xs font-semibold text-gray-500 uppercase tracking-wide whitespace-nowrap">{k}</th>
-                                ))
-                            }
-                          </tr>
-                        </thead>
-                        <tbody>
-                          {formResponses.map((row, i) => (
-                            <tr key={i} className="border-b border-gray-50 hover:bg-gray-50 transition-colors">
-                              {formConfig
-                                ? formConfig.fields.filter(f => f.id !== 'hosted_by').map(f => (
-                                    <td key={f.id} className="py-2 pr-4 text-gray-700">{row[f.id] || '—'}</td>
-                                  ))
-                                : Object.keys(formResponses[0] || {}).map(k => (
-                                    <td key={k} className="py-2 pr-4 text-gray-700">{row[k] || '—'}</td>
-                                  ))
-                              }
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                      <p className="text-xs text-gray-400 mt-3">{formResponses.length} response{formResponses.length !== 1 ? 's' : ''}</p>
-                      <div className="mt-4 flex flex-wrap gap-2">
-                        {allFormsList.filter(f => f.slug !== selectedForm.slug).map(f => (
-                          <button key={f.slug} onClick={() => selectForm(f)}
-                            className="px-3 py-1.5 text-xs border border-gray-200 rounded-full hover:border-gray-900 transition-colors text-gray-600">
-                            {f.formName}
-                          </button>
+                  )}
+
+                  {colorPickerFor && (
+                    <>
+                      <div className="fixed inset-0 z-[199]" onClick={() => setColorPickerFor(null)} />
+                      <div style={colorPickerStyle} className="bg-white border border-gray-200 rounded-lg shadow-lg p-2 flex items-center gap-1.5">
+                        {TAG_COLORS.map(color => (
+                          <button key={color} onClick={() => colorPickerFor.kind === 'row' ? setRowColor(colorPickerFor.id, color) : setColumnColor(colorPickerFor.id, color)}
+                            className="w-5 h-5 rounded-full hover:scale-110 transition-transform flex-shrink-0" style={{ backgroundColor: color }} />
                         ))}
+                        <button onClick={() => colorPickerFor.kind === 'row' ? setRowColor(colorPickerFor.id, null) : setColumnColor(colorPickerFor.id, null)}
+                          title="Clear color" className="w-5 h-5 rounded-full border border-gray-300 flex items-center justify-center flex-shrink-0 text-gray-400 hover:text-gray-700">
+                          <svg xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+                        </button>
+                      </div>
+                    </>
+                  )}
+
+                  {showCreateListModal && (
+                    <div className="fixed inset-0 z-[210] flex items-center justify-center p-4">
+                      <div className="absolute inset-0 bg-black/20" onClick={() => setShowCreateListModal(false)} />
+                      <div className="relative bg-white border-2 border-black rounded-2xl shadow-lg p-6 w-full max-w-sm">
+                        <p className="font-bold text-gray-900 mb-1">Create list from {selectedRowIds.size} response{selectedRowIds.size !== 1 ? 's' : ''}</p>
+                        <p className="text-xs text-gray-500 mb-4">This makes an independent copy — editing it won&apos;t change the original.</p>
+                        <input autoFocus value={newListName} onChange={(e) => setNewListName(e.target.value)}
+                          onKeyDown={(e) => { if (e.key === 'Enter') createListFromSelected(newListName); }}
+                          placeholder="List name" className="w-full px-4 py-2.5 border rounded-lg text-sm focus:ring-2 focus:ring-[#42a746] focus:border-transparent mb-4" />
+                        <div className="flex gap-3">
+                          <button onClick={() => setShowCreateListModal(false)} className="flex-1 py-2.5 border rounded-lg text-sm hover:bg-gray-50 transition-colors">Cancel</button>
+                          <button onClick={() => createListFromSelected(newListName)} disabled={!newListName.trim()}
+                            className="flex-1 bg-white text-gray-900 font-semibold py-2.5 rounded-lg shadow-lg hover:bg-gray-50 transition-colors duration-300 border-2 border-gray-900 disabled:opacity-50">
+                            Create
+                          </button>
+                        </div>
                       </div>
                     </div>
                   )}
