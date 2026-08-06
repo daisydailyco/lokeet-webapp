@@ -163,6 +163,7 @@ export default function Portal() {
   const [editingCellValue, setEditingCellValue] = useState('');
   const [colorPickerFor, setColorPickerFor] = useState<{ kind: 'row' | 'column'; id: string } | null>(null);
   const [colorPickerStyle, setColorPickerStyle] = useState<React.CSSProperties>({});
+  const [expandedCells, setExpandedCells] = useState<Set<string>>(new Set());
   const [showCreateListModal, setShowCreateListModal] = useState(false);
   const [newListName, setNewListName] = useState('');
 
@@ -795,6 +796,21 @@ export default function Portal() {
                                   className="w-3.5 h-3.5 accent-gray-900 cursor-pointer"
                                 />
                               </th>
+                              <th className="py-2 pr-2">
+                                {showAddColumn ? (
+                                  <div className="flex items-center gap-1">
+                                    <input autoFocus value={newColumnName} onChange={(e) => setNewColumnName(e.target.value)}
+                                      onKeyDown={(e) => { if (e.key === 'Enter') addColumn(); if (e.key === 'Escape') { setShowAddColumn(false); setNewColumnName(''); } }}
+                                      placeholder="Column name" className="w-28 px-2 py-1 text-xs border rounded-lg focus:ring-2 focus:ring-[#42a746] focus:border-transparent font-normal normal-case" />
+                                    <button onClick={addColumn} className="text-xs text-gray-900 font-semibold hover:underline">Add</button>
+                                  </div>
+                                ) : (
+                                  <button onClick={() => setShowAddColumn(true)} title="Add column"
+                                    className="w-6 h-6 rounded-full border-2 border-dashed border-gray-300 text-gray-400 hover:border-gray-900 hover:text-gray-900 transition-colors flex items-center justify-center">
+                                    <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+                                  </button>
+                                )}
+                              </th>
                               {currentFields.map(f => (
                                 <th key={f.id} className="text-left py-2 pr-4 text-xs font-semibold text-gray-500 uppercase tracking-wide whitespace-nowrap"
                                   style={tableCustomization.columnColors[f.id] ? { backgroundColor: `${tableCustomization.columnColors[f.id]}1a` } : undefined}>
@@ -832,21 +848,6 @@ export default function Portal() {
                                   </span>
                                 </th>
                               ))}
-                              <th className="py-2 pl-2">
-                                {showAddColumn ? (
-                                  <div className="flex items-center gap-1">
-                                    <input autoFocus value={newColumnName} onChange={(e) => setNewColumnName(e.target.value)}
-                                      onKeyDown={(e) => { if (e.key === 'Enter') addColumn(); if (e.key === 'Escape') { setShowAddColumn(false); setNewColumnName(''); } }}
-                                      placeholder="Column name" className="w-28 px-2 py-1 text-xs border rounded-lg focus:ring-2 focus:ring-[#42a746] focus:border-transparent font-normal normal-case" />
-                                    <button onClick={addColumn} className="text-xs text-gray-900 font-semibold hover:underline">Add</button>
-                                  </div>
-                                ) : (
-                                  <button onClick={() => setShowAddColumn(true)} title="Add column"
-                                    className="w-6 h-6 rounded-full border-2 border-dashed border-gray-300 text-gray-400 hover:border-gray-900 hover:text-gray-900 transition-colors flex items-center justify-center">
-                                    <svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                                  </button>
-                                )}
-                              </th>
                             </tr>
                           </thead>
                           <tbody>
@@ -870,17 +871,28 @@ export default function Portal() {
                                       />
                                     </div>
                                   </td>
-                                  {currentFields.map(f => (
-                                    <td key={f.id} className="py-2 pr-4 text-gray-700"
-                                      style={tableCustomization.columnColors[f.id] ? { backgroundColor: `${tableCustomization.columnColors[f.id]}0d` } : undefined}>
-                                      {row[f.id] || '—'}
-                                    </td>
-                                  ))}
+                                  <td />
+                                  {currentFields.map(f => {
+                                    const cellKey = `${row.id}:${f.id}`;
+                                    const expanded = expandedCells.has(cellKey);
+                                    const val = row[f.id];
+                                    return (
+                                      <td key={f.id} className="py-2 pr-4 text-gray-700 align-top max-w-[280px]"
+                                        style={tableCustomization.columnColors[f.id] ? { backgroundColor: `${tableCustomization.columnColors[f.id]}0d` } : undefined}>
+                                        {val ? (
+                                          <button onClick={() => setExpandedCells(prev => { const next = new Set(prev); if (next.has(cellKey)) next.delete(cellKey); else next.add(cellKey); return next; })}
+                                            className={`text-left ${expanded ? 'whitespace-normal break-words' : 'truncate block w-full'}`}>
+                                            {val}
+                                          </button>
+                                        ) : '—'}
+                                      </td>
+                                    );
+                                  })}
                                   {tableCustomization.customColumns.map(col => {
                                     const isEditing = editingCell?.rowId === row.id && editingCell?.colId === col.id;
                                     const value = tableCustomization.cellOverrides[row.id]?.[col.id] || '';
                                     return (
-                                      <td key={col.id} className="py-2 pr-4 text-gray-700"
+                                      <td key={col.id} className="py-2 pr-4 text-gray-700 align-top max-w-[200px]"
                                         style={tableCustomization.columnColors[col.id] ? { backgroundColor: `${tableCustomization.columnColors[col.id]}0d` } : undefined}>
                                         {isEditing ? (
                                           <input autoFocus value={editingCellValue} onChange={(e) => setEditingCellValue(e.target.value)}
@@ -889,14 +901,13 @@ export default function Portal() {
                                             className="w-28 px-2 py-1 text-sm border rounded-lg focus:ring-2 focus:ring-[#42a746] focus:border-transparent" />
                                         ) : (
                                           <button onClick={() => { setEditingCell({ rowId: row.id, colId: col.id }); setEditingCellValue(value); }}
-                                            className="text-left hover:bg-gray-100 rounded px-1 -mx-1 py-0.5 transition-colors min-w-[4rem]">
+                                            className="text-left hover:bg-gray-100 rounded px-1 -mx-1 py-0.5 transition-colors min-w-[4rem] truncate block w-full">
                                             {value || <span className="text-gray-300">—</span>}
                                           </button>
                                         )}
                                       </td>
                                     );
                                   })}
-                                  <td />
                                 </tr>
                               );
                             })}
