@@ -23,6 +23,11 @@ export default function SignupPage() {
     e.preventDefault();
     setError('');
 
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setError('Please enter a valid email address');
+      return;
+    }
+
     if (password !== confirmPassword) {
       setError('Passwords do not match');
       return;
@@ -36,7 +41,7 @@ export default function SignupPage() {
     setLoading(true);
 
     try {
-      const result = await api.signup(email, password, rememberMe);
+      const result = await api.signup(email.trim(), password, rememberMe);
 
       if (result.success && result.session?.access_token) {
         // Auto-confirmed (should not happen with email confirmation enabled)
@@ -45,10 +50,10 @@ export default function SignupPage() {
         // Email confirmation required — show "check your inbox" screen
         setEmailSent(true);
       } else {
-        setError(result.error || 'Signup failed');
+        setError(result.error || "We couldn't create your account. Please try again later.");
       }
     } catch {
-      setError('An error occurred. Please try again.');
+      setError("We couldn't reach Lokeet. Please check your internet connection and try again.");
     } finally {
       setLoading(false);
     }

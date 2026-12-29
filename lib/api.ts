@@ -179,7 +179,19 @@ class LokeetAPI {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email, password })
     });
-    const data = await res.json();
+    const data = await res.json().catch(() => ({}));
+
+    if (!res.ok) {
+      // Error responses carry internal details, not a message for users
+      return {
+        success: false,
+        error: res.status === 429
+          ? 'Too many signup attempts. Please wait a few minutes and try again.'
+          : res.status >= 500
+            ? 'Account creation is temporarily unavailable because of a problem on our end. Your details are fine. Please try again later.'
+            : 'Please check your email and password and try again.',
+      };
+    }
 
     if (data.success && data.session?.access_token) {
       this.store().setItem('lokeet_session', data.session.access_token);
