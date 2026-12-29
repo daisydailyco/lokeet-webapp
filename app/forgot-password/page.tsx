@@ -45,8 +45,8 @@ export default function ForgotPasswordPage() {
         {sent ? (
           <div className="text-center">
             <p className="text-gray-600 text-sm mb-8">
-              If <strong>{email.trim()}</strong> has a Lokeet account, we sent it a link to set a new password.
-              It can take a few minutes to arrive, so check your spam folder too.
+              If <strong>{email.trim()}</strong> has a Lokeet account, you&apos;ll receive a link to reset your password.
+              It can take a few minutes to arrive, if you don&apos;t see it check your spam folder.
             </p>
             <Link href="/login" className={`inline-block ${button.primaryFull}`}>Back to Login</Link>
             <button
