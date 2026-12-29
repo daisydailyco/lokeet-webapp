@@ -161,6 +161,11 @@ export default function LoginPage() {
             Sign Up
           </Link>
         </div>
+        <div className="mt-3 text-center text-sm">
+          <Link href="/forgot-password" className="text-gray-900 font-semibold hover:underline">
+            Forgot password?
+          </Link>
+        </div>
       </div>
     </div>
   );

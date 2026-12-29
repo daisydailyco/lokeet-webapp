@@ -224,6 +224,28 @@ class LokeetAPI {
     return data;
   }
 
+  private async postPasswordRequest(path: string, body: object): Promise<{ success: boolean; error?: string }> {
+    const res = await fetch(`${API_BASE}/auth/${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    if (!res.ok) {
+      return { success: false, error: 'Something went wrong on our end. Please try again later.' };
+    }
+    return res.json();
+  }
+
+  // Emails a reset link that opens /reset-password
+  requestPasswordReset(email: string) {
+    return this.postPasswordRequest('forgot-password', { email });
+  }
+
+  // accessToken comes from the emailed reset link
+  resetPassword(accessToken: string, password: string) {
+    return this.postPasswordRequest('reset-password', { access_token: accessToken, password });
+  }
+
   async logout() {
     try {
       await fetch(`${API_BASE}/auth/logout`, {
